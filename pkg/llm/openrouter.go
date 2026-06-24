@@ -20,13 +20,14 @@ type openRouterClient struct {
 	apiKey     string
 	modelName  string
 	httpClient *http.Client
+	maxTokens  int
 }
 
-func NewOpenRouter(apiKey, modelName string, httpClient *http.Client) Client {
+func NewOpenRouter(apiKey, modelName string, httpClient *http.Client, maxTokens int) Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 5 * time.Minute}
 	}
-	return &openRouterClient{apiKey: apiKey, modelName: modelName, httpClient: httpClient}
+	return &openRouterClient{apiKey: apiKey, modelName: modelName, httpClient: httpClient, maxTokens: maxTokens}
 }
 
 func (c *openRouterClient) Generate(ctx context.Context, system string, parts []Part) (string, error) {
@@ -47,6 +48,9 @@ func (c *openRouterClient) call(ctx context.Context, system string, parts []Part
 	body := map[string]any{
 		"model":    c.modelName,
 		"messages": messages,
+	}
+	if c.maxTokens > 0 {
+		body["max_tokens"] = c.maxTokens
 	}
 	if schema != nil {
 		body["response_format"] = map[string]any{

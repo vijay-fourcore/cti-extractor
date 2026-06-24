@@ -254,17 +254,19 @@ func buildLogger() *zap.Logger {
 	return l
 }
 
-// buildLLMClient builds a client from <PREFIX>_PROVIDER / _API_KEY / _MODEL / _TIMEOUT.
+// buildLLMClient builds a client from <PREFIX>_PROVIDER / _API_KEY / _MODEL / _TIMEOUT
+// / _MAX_TOKENS / _THINKING.
 func buildLLMClient(ctx context.Context, prefix string) (llm.Client, error) {
 	apiKey := os.Getenv(prefix + "_API_KEY")
 	timeout := envDuration(prefix+"_TIMEOUT", 5*time.Minute)
+	maxTokens := int(envInt64(prefix+"_MAX_TOKENS", 32768))
 	switch envString(prefix+"_PROVIDER", "gemini") {
 	case "openrouter":
 		if apiKey == "" {
 			return nil, fmt.Errorf("set %s_API_KEY for openrouter provider", prefix)
 		}
 		model := envString(prefix+"_MODEL", defaultOpenRouterModel)
-		return llm.NewOpenRouter(apiKey, model, &http.Client{Timeout: timeout}), nil
+		return llm.NewOpenRouter(apiKey, model, &http.Client{Timeout: timeout}, maxTokens), nil
 	default: // gemini
 		if apiKey == "" {
 			return nil, fmt.Errorf("set %s_API_KEY for gemini provider", prefix)
@@ -276,7 +278,7 @@ func buildLLMClient(ctx context.Context, prefix string) (llm.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		return llm.NewGemini(gc, envString(prefix+"_MODEL", defaultGeminiModel)), nil
+		return llm.NewGemini(gc, envString(prefix+"_MODEL", defaultGeminiModel), maxTokens, envString(prefix+"_THINKING", "low")), nil
 	}
 }
 

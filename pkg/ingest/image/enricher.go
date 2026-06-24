@@ -2,6 +2,7 @@ package image
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -29,17 +30,33 @@ func (NoopEnricher) Enrich(_ context.Context, _ string, images []content.Image) 
 	return images, nil
 }
 
-const imagePrompt = `Analyze this image only as evidence from the main body of a threat intelligence blog or security research report.
+const imagePrompt = `You are an OCR and threat-intelligence transcription engine. The input is one image from a threat intelligence report. Transcribe every security-relevant detail you can read.
 
-Do not extract or summarize promotional material, product marketing, webinar/event banners, subscription prompts, newsletter CTAs, author/profile images, social/share widgets, logos, stock art, decorative hero art, "read more" cards, related/recommended article cards, or previews of other blog posts.
+Return ONLY a JSON object with these fields:
+- relevant (boolean): true if the image shows threat-intelligence or security-research evidence from THIS report (screenshots, terminals, code, network/process diagrams, malware UI, indicator tables, charts, timelines, configs). false ONLY for pure decoration/navigation: logos, author/profile photos, social/share widgets, ads, newsletter or webinar/event promos, "read more"/related-article cards, or previews of other posts.
+- content (string): Transcribe ALL visible security-relevant text VERBATIM — hashes (MD5/SHA1/SHA256), IPs, domains, URLs, email addresses, file names and paths, registry keys, mutexes, commands and full command lines, process trees, ports, CVE ids, malware/actor names. Reproduce tables row by row and keep exact indicators, including any defanged form as shown (e.g. hxxp, [.]). Empty string if nothing security-relevant is visible.
+- relevance (string): one short sentence on why it is or isn't useful for IOC/TTP extraction.
+- context (string): how the image relates to this report.
 
-If the image appears to promote another article, link to another blog post, advertise a product/service/event, or provide general site navigation rather than evidence for the current report, mark it irrelevant.
+Even when relevant is false, still transcribe any indicators you can read into content.`
 
-Return concise plain text in exactly these fields:
-relevant: true only if the image contains useful threat-intelligence or security-research evidence from the current article; false otherwise.
-content: Describe only visible security-relevant information, including text in the image, commands, URLs, domains, IPs, hashes, filenames, malware names, actor names, process trees, tables, charts, diagrams, screenshots, or timelines. Preserve exact indicators and commands when visible. If the image is irrelevant, write "not relevant".
-relevance: Explain briefly why the image is or is not useful for IOC/threat-intel extraction. Promotional, related-post, navigation, and marketing images are not relevant.
-context: Explain how the image relates to the current article context. If it appears unrelated or belongs to another blog/article/promotion, say so.`
+var imageSchema = json.RawMessage(`{
+	"type": "object",
+	"properties": {
+		"relevant":  {"type": "boolean"},
+		"content":   {"type": "string"},
+		"relevance": {"type": "string"},
+		"context":   {"type": "string"}
+	},
+	"required": ["relevant", "content", "relevance", "context"]
+}`)
+
+type imageResult struct {
+	Relevant  bool   `json:"relevant"`
+	Content   string `json:"content"`
+	Relevance string `json:"relevance"`
+	Context   string `json:"context"`
+}
 
 type ImageEnricher struct {
 	llm         llm.Client
@@ -83,40 +100,44 @@ func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []c
 	return out, nil
 }
 
-// enrichOne analyzes a single image in place and reports whether it counts as relevant.
+// enrichOne analyzes a single image in place and reports whether it is relevant.
 func (e *ImageEnricher) enrichOne(ctx context.Context, sourceURL string, img *content.Image) bool {
 	zap.L().Debug("analyzing image", zap.String("url", img.URL))
-	enrichment, err := e.analyze(ctx, sourceURL, *img)
+	res, err := e.analyze(ctx, sourceURL, *img)
 	if err != nil {
 		zap.L().Debug("image analysis failed", zap.String("url", img.URL), zap.Error(err))
 		img.RelevanceReason = err.Error()
 		return false
 	}
-	img.Enrichment = strings.TrimSpace(enrichment)
-	if !isRelevant(enrichment) {
-		img.Relevant = false
-		img.RelevanceReason = "marked image irrelevant"
-		zap.L().Debug("image marked irrelevant", zap.String("url", img.URL))
-		return false
-	}
-	zap.L().Debug("image marked relevant", zap.String("url", img.URL))
-	return true
+	img.Enrichment = strings.TrimSpace(res.Content)
+	img.Relevant = res.Relevant
+	img.RelevanceReason = strings.TrimSpace(res.Relevance)
+	zap.L().Debug("image enriched", zap.String("url", img.URL), zap.Bool("relevant", res.Relevant))
+	return res.Relevant
 }
 
-func (e *ImageEnricher) analyze(ctx context.Context, sourceURL string, img content.Image) (string, error) {
+func (e *ImageEnricher) analyze(ctx context.Context, sourceURL string, img content.Image) (imageResult, error) {
 	data, mimeType, err := e.download(ctx, img.URL)
 	if err != nil {
-		return "", err
+		return imageResult{}, err
 	}
 
 	userText := fmt.Sprintf(
-		"Page URL: %s\nImage URL: %s\nAlt text: %s\nTitle: %s\nCaption: %s\nSection: %s\nContext: %s\n\nAnalyze the image using the required fields.",
+		"Page URL: %s\nImage URL: %s\nAlt text: %s\nTitle: %s\nCaption: %s\nSection: %s\nContext: %s\n\nTranscribe the image into the required JSON fields.",
 		sourceURL, img.URL, img.Alt, img.Title, img.Caption, img.SectionHeading, img.SurroundingText,
 	)
-	return e.llm.Generate(ctx, imagePrompt, []llm.Part{
+	raw, err := e.llm.GenerateJSON(ctx, imagePrompt, []llm.Part{
 		{Text: userText},
 		{Data: data, MIMEType: mimeType},
-	})
+	}, imageSchema)
+	if err != nil {
+		return imageResult{}, err
+	}
+	var res imageResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		return imageResult{}, fmt.Errorf("parse image enrichment: %w", err)
+	}
+	return res, nil
 }
 
 func (e *ImageEnricher) download(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -163,16 +184,4 @@ func (e *ImageEnricher) download(ctx context.Context, rawURL string) ([]byte, st
 		return nil, "", fmt.Errorf("unexpected image content type: %s", mimeType)
 	}
 	return data, mimeType, nil
-}
-
-func isRelevant(text string) bool {
-	lower := strings.ToLower(strings.TrimSpace(text))
-	if lower == "" || strings.Contains(lower, "relevant: false") {
-		return false
-	}
-	if strings.Contains(lower, "relevance:") &&
-		(strings.Contains(lower, "decorative") || strings.Contains(lower, "not relevant") || strings.Contains(lower, "irrelevant") || strings.Contains(lower, "not useful")) {
-		return false
-	}
-	return true
 }

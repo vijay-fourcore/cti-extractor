@@ -38,3 +38,27 @@ func TestRenderDocumentDeterministically(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderProviderMarkdownAndIrrelevantImageContent(t *testing.T) {
+	doc := &content.Document{
+		Metadata: map[string]string{"provider_markdown": "IOC 9.9.9.9 from firecrawl"},
+		Images: []content.Image{
+			{URL: "https://x/shot.png", Relevant: false, Enrichment: "sha256: deadbeefcafe"},
+		},
+		Sections: []content.Section{
+			{Blocks: []content.Block{{Type: content.BlockImage, ImageIndex: 0}}},
+		},
+	}
+
+	got := New().Render(doc)
+	for _, want := range []string{
+		"## Provider Markdown",
+		"IOC 9.9.9.9 from firecrawl",
+		"### Image",
+		"sha256: deadbeefcafe", // transcribed IOC survives even though image is not relevant
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered markdown missing %q:\n%s", want, got)
+		}
+	}
+}

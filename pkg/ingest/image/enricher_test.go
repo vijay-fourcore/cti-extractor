@@ -13,11 +13,15 @@ import (
 	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
 )
 
-// fakeLLM echoes the analyzed image URL back so the test can prove which result
-// landed at which index. URLs containing "skip" are reported irrelevant.
+// fakeLLM echoes the analyzed image URL back as the transcribed content so the test can
+// prove which result landed at which index. URLs containing "skip" are reported irrelevant.
 type fakeLLM struct{}
 
-func (fakeLLM) Generate(_ context.Context, _ string, parts []llm.Part) (string, error) {
+func (fakeLLM) Generate(_ context.Context, _ string, _ []llm.Part) (string, error) {
+	return "", nil
+}
+
+func (fakeLLM) GenerateJSON(_ context.Context, _ string, parts []llm.Part, _ json.RawMessage) (string, error) {
 	url := ""
 	for _, p := range parts {
 		if i := strings.Index(p.Text, "Image URL: "); i >= 0 {
@@ -25,14 +29,9 @@ func (fakeLLM) Generate(_ context.Context, _ string, parts []llm.Part) (string, 
 			break
 		}
 	}
-	if strings.Contains(url, "skip") {
-		return "relevant: false\nrelevance: not relevant\ncontent: " + url, nil
-	}
-	return "relevant: true\ncontent: " + url, nil
-}
-
-func (fakeLLM) GenerateJSON(_ context.Context, _ string, _ []llm.Part, _ json.RawMessage) (string, error) {
-	return "", nil
+	res := imageResult{Relevant: !strings.Contains(url, "skip"), Content: url, Relevance: "test", Context: "test"}
+	b, _ := json.Marshal(res)
+	return string(b), nil
 }
 
 // Run with -race to catch index races in the parallel Enrich loop.
@@ -74,6 +73,10 @@ func TestEnrichParallelIndexing(t *testing.T) {
 	}
 	if out[0].Relevant {
 		t.Fatalf("image 0 (skip) should be irrelevant")
+	}
+	// content (IOCs) must survive even on the not-relevant image
+	if out[0].Enrichment == "" {
+		t.Fatalf("image 0 should keep transcribed content despite being irrelevant")
 	}
 	if relevant != n-1 {
 		t.Fatalf("relevant=%d, want %d", relevant, n-1)

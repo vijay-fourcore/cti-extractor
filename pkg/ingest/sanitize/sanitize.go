@@ -40,8 +40,33 @@ func (s *Sanitizer) Sanitize(rawHTML []byte, sourceURL string) (*content.Documen
 	current := ensureSection(out, "", 0)
 	walkArticle(root, out, &current, sourceURL)
 	out.Sections = pruneEmptySections(out.Sections)
+	extractLinks(root, out, sourceURL)
 	out.PreservedBlocks = BuildPreservedBlocks(root, "")
 	return out, nil
+}
+
+// extractLinks collects in-body anchor hrefs (IOC feeds, VT/pastebin links, etc.) that
+// walkNode does not capture, deduped and resolved to absolute http(s) URLs.
+func extractLinks(root *goquery.Selection, doc *content.Document, sourceURL string) {
+	seen := map[string]struct{}{}
+	for _, l := range doc.Links {
+		seen[l] = struct{}{}
+	}
+	root.Find("a").Each(func(_ int, a *goquery.Selection) {
+		href, ok := a.Attr("href")
+		if !ok {
+			return
+		}
+		norm := NormalizeURL(sourceURL, href)
+		if norm == "" {
+			return
+		}
+		if _, dup := seen[norm]; dup {
+			return
+		}
+		seen[norm] = struct{}{}
+		doc.Links = append(doc.Links, norm)
+	})
 }
 
 func removeBoilerplate(sel *goquery.Selection) {
@@ -156,6 +181,10 @@ func walkNode(sel *goquery.Selection, doc *content.Document, current **content.S
 		text := cleanText(sel.Text())
 		if text != "" {
 			(*current).Blocks = append((*current).Blocks, content.Block{Type: content.BlockBlockquote, Text: text})
+		}
+	case "dl":
+		for _, item := range definitionItems(sel) {
+			(*current).Blocks = append((*current).Blocks, content.Block{Type: content.BlockParagraph, Text: item})
 		}
 	case "table":
 		table := parseTable(sel)
@@ -332,12 +361,13 @@ func NormalizeURL(baseURL, raw string) string {
 
 func IsDecorativeImage(rawURL, alt, title string) bool {
 	combined := strings.ToLower(rawURL + " " + alt + " " + title)
+	// ponytail: dropped broad terms (icon/banner/background/header/footer/event) that
+	// legitimately appear in evidentiary screenshot filenames; add back if noise returns.
 	signals := []string{
-		"logo", "favicon", "icon", "sprite", "avatar", "author", "profile", "headshot",
+		"logo", "favicon", "sprite", "avatar", "author", "profile", "headshot",
 		"share", "social", "facebook", "twitter", "linkedin", "youtube", "instagram",
 		"tracking", "pixel", "spacer", "transparent", "placeholder", "loading",
-		"background", "banner", "header", "footer", "ad-", "/ads/", "advert",
-		"promo", "promotion", "webinar", "event", "newsletter", "subscribe",
+		"ad-", "/ads/", "advert", "promo", "promotion", "webinar", "newsletter", "subscribe",
 		"related", "recommended", "read-more", "more-posts", "popular-posts",
 	}
 	for _, signal := range signals {
@@ -350,11 +380,29 @@ func IsDecorativeImage(rawURL, alt, title string) bool {
 
 func isContainer(name string) bool {
 	switch name {
-	case "div", "section", "article", "main", "body":
+	case "div", "section", "article", "main", "body", "details", "summary":
 		return true
 	default:
 		return false
 	}
+}
+
+// definitionItems flattens a <dl> into "term: definition" lines (IOC key/value blocks).
+func definitionItems(sel *goquery.Selection) []string {
+	var items []string
+	var term string
+	sel.Children().Each(func(_ int, c *goquery.Selection) {
+		switch goquery.NodeName(c) {
+		case "dt":
+			term = cleanText(c.Text())
+		case "dd":
+			def := cleanText(c.Text())
+			if line := strings.TrimSpace(term + ": " + def); line != ":" {
+				items = append(items, line)
+			}
+		}
+	})
+	return items
 }
 
 func headingLevel(name string) int {

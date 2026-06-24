@@ -29,6 +29,7 @@ const extractionPrompt = `You are a structured threat intelligence extraction en
 ## Output
 Return a JSON array only — no prose, no markdown, no explanation.
 Each element maps to one unique domain or IP observed as attacker-associated infrastructure.
+Indicators appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, the "## Extracted Links" list, and "### Image" enrichment sections. Scan ALL of them and extract every infrastructure indicator; never drop one because its classification is low-confidence (use "None" for that label instead).
 
 ## Evidence and inference
 - Use only information that is explicitly stated or strongly implied in the report.
@@ -49,7 +50,7 @@ Each element maps to one unique domain or IP observed as attacker-associated inf
 ## Field definitions
 
 ### domain_or_IP (string)
-The exact domain or IP string as it appears in the report. Do not normalize, resolve, or canonicalize. One record per unique artifact.
+The domain or IP, refanged to canonical form: convert any defanged indicator (hxxp→http, [.]→., (.)→., [dot]→., [at]→@, [:]→:) back to its real value. Do not otherwise resolve or invent values. One record per unique artifact.
 
 ### is_compromised (enum: "true" | "false" | "None")
 - "true": the host is explicitly stated to be compromised/hijacked — it belongs to a victim or third party and was taken over by the attacker.

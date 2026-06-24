@@ -55,6 +55,50 @@ func TestSanitizePreservesArticleStructureAndImages(t *testing.T) {
 	}
 }
 
+func TestSanitizeExtractsLinksAndKeepsEvidenceImages(t *testing.T) {
+	html := []byte(`<html><head><title>R</title></head><body><article>
+		<h1>Report</h1>
+		<p>See <a href="https://vt.example/file/abc">VirusTotal</a> for the sample.</p>
+		<img src="/images/event-banner-c2-table.png" alt="C2 table screenshot">
+		<dl><dt>C2</dt><dd>evil.example:443</dd></dl>
+	</article></body></html>`)
+
+	doc, err := New().Sanitize(html, "https://example.com/post")
+	if err != nil {
+		t.Fatalf("Sanitize() error = %v", err)
+	}
+
+	foundLink := false
+	for _, l := range doc.Links {
+		if l == "https://vt.example/file/abc" {
+			foundLink = true
+		}
+	}
+	if !foundLink {
+		t.Fatalf("in-body link not extracted: %#v", doc.Links)
+	}
+
+	foundImg := false
+	for _, img := range doc.Images {
+		if strings.Contains(img.URL, "event-banner-c2-table.png") {
+			foundImg = true
+		}
+	}
+	if !foundImg {
+		t.Fatalf("evidentiary screenshot was dropped: %#v", doc.Images)
+	}
+
+	var text string
+	for _, section := range doc.Sections {
+		for _, block := range section.Blocks {
+			text += " " + block.Text
+		}
+	}
+	if !strings.Contains(text, "C2: evil.example:443") {
+		t.Fatalf("definition list not captured: %q", text)
+	}
+}
+
 func TestIsDecorativeImage(t *testing.T) {
 	if !IsDecorativeImage("https://example.com/assets/logo.svg", "", "") {
 		t.Fatalf("logo should be decorative")

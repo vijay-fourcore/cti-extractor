@@ -14,12 +14,39 @@ import (
 type geminiClient struct {
 	client    *genai.Client
 	modelName string
+	maxTokens int32
+	thinking  genai.ThinkingLevel // "" means no thinking config
 	// noThinking is set once a model rejects ThinkingConfig, so later calls skip it.
 	noThinking atomic.Bool
 }
 
-func NewGemini(client *genai.Client, modelName string) Client {
-	return &geminiClient{client: client, modelName: modelName}
+// NewGemini builds a client. thinking is "off"|"minimal"|"low"|"medium"|"high";
+// maxTokens <= 0 falls back to 8192.
+func NewGemini(client *genai.Client, modelName string, maxTokens int, thinking string) Client {
+	if maxTokens <= 0 {
+		maxTokens = 8192
+	}
+	return &geminiClient{
+		client:    client,
+		modelName: modelName,
+		maxTokens: int32(maxTokens),
+		thinking:  thinkingLevel(thinking),
+	}
+}
+
+func thinkingLevel(s string) genai.ThinkingLevel {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "minimal":
+		return genai.ThinkingLevelMinimal
+	case "medium":
+		return genai.ThinkingLevelMedium
+	case "high":
+		return genai.ThinkingLevelHigh
+	case "off", "none", "":
+		return "" // no thinking config
+	default: // "low"
+		return genai.ThinkingLevelLow
+	}
 }
 
 func (g *geminiClient) Generate(ctx context.Context, system string, parts []Part) (string, error) {
@@ -38,13 +65,13 @@ func (g *geminiClient) call(ctx context.Context, system string, parts []Part, sc
 	zap.L().Debug("gemini request", zap.String("model", g.modelName), zap.Bool("json_mode", schema != nil), zap.Int("parts", len(parts)))
 	config := &genai.GenerateContentConfig{
 		CandidateCount:  1,
-		MaxOutputTokens: 8192,
+		MaxOutputTokens: g.maxTokens,
 		SafetySettings: []*genai.SafetySetting{
 			{Category: genai.HarmCategoryDangerousContent, Threshold: genai.HarmBlockThresholdBlockNone},
 		},
 	}
-	if !g.noThinking.Load() {
-		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}
+	if g.thinking != "" && !g.noThinking.Load() {
+		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: g.thinking}
 	}
 	if system != "" {
 		config.SystemInstruction = genai.NewContentFromText(system, genai.RoleModel)

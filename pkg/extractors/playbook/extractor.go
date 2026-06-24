@@ -70,6 +70,7 @@ const extractionPrompt = `You are a structured threat intelligence playbook extr
 
 ## Output
 Return a JSON array of ThreatActor objects only — no prose, no markdown, no explanation.
+Be exhaustive: extract EVERY threat actor and EVERY distinct step described anywhere in the report (including code blocks, tables, the "## Provider Markdown" section, and "### Image" enrichment sections). Do not summarize, merge, or stop early — emit the complete graph even if it is long.
 
 ## Evidence and inference
 - Use only information that is explicitly stated or strongly implied in the report.

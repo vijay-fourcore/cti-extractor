@@ -55,6 +55,7 @@ const extractionPrompt = `You are a structured threat intelligence extraction en
 Return a JSON array only — no prose, no markdown, no explanation.
 Each element maps to one unique hash (MD5, SHA1, or SHA256) observed in the report.
 Use empty string "" for string fields with no evidence. Use empty array [] for list fields with no evidence.
+Hashes and file paths appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, and "### Image" enrichment sections. Scan ALL of them and extract every hash; never drop one because its classification is low-confidence (use "None"/""/[] for that field instead). Refang any defanged C2 indicator (hxxp→http, [.]→., [at]→@, [:]→:) to its canonical form.
 
 ## Evidence and inference
 - Use only information that is explicitly stated or strongly implied in the report.

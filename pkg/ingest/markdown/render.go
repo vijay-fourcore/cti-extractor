@@ -25,6 +25,12 @@ func (r *Renderer) Render(doc *content.Document) string {
 		renderSection(&b, doc, section)
 	}
 
+	if pm := strings.TrimSpace(doc.Metadata["provider_markdown"]); pm != "" {
+		b.WriteString("## Provider Markdown\n\n")
+		b.WriteString(pm)
+		b.WriteString("\n\n")
+	}
+
 	if len(doc.Links) > 0 {
 		b.WriteString("## Extracted Links\n\n")
 		for _, link := range doc.Links {
@@ -163,7 +169,8 @@ func fitRow(row []string, width int) []string {
 }
 
 func renderImage(b *strings.Builder, image content.Image) {
-	if !image.Relevant {
+	// Keep transcribed indicators even if flagged not-relevant; only skip truly empty images.
+	if !image.Relevant && image.Enrichment == "" {
 		return
 	}
 	b.WriteString("### Image\n\n")
