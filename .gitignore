@@ -20,3 +20,4 @@ docs/
 
 # Logs
 *.log
+cmd/graph2neo4j/

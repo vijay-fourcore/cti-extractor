@@ -5,6 +5,8 @@ go 1.26.3
 require (
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/joho/godotenv v1.5.1
+	github.com/neo4j/neo4j-go-driver/v5 v5.28.4
+	go.uber.org/zap v1.28.0
 	google.golang.org/genai v1.61.0
 )
 
@@ -20,7 +22,6 @@ require (
 	github.com/gorilla/websocket v1.5.3 // indirect
 	go.opencensus.io v0.24.0 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
-	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/crypto v0.49.0 // indirect
 	golang.org/x/net v0.52.0 // indirect
 	golang.org/x/sys v0.42.0 // indirect

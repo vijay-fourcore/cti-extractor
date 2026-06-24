@@ -149,6 +149,29 @@ func main() {
 		zap.L().Info("knowledge graph written", zap.String("path", *outPath),
 			zap.Int("nodes", len(g.Nodes)), zap.Int("edges", len(g.Edges)))
 	}
+
+	// Optional: push to Neo4j for visualization (set NEO4J_URI to enable).
+	if uri := cleanEnv(os.Getenv("NEO4J_URI")); uri != "" {
+		neoCtx, cancel := context.WithTimeout(context.Background(), envDuration("NEO4J_TIMEOUT", 2*time.Minute))
+		cfg := graph.Neo4jConfig{
+			URI:      uri,
+			User:     envString("NEO4J_USER", "neo4j"),
+			Password: os.Getenv("NEO4J_PASSWORD"),
+			Database: cleanEnv(os.Getenv("NEO4J_DATABASE")),
+			Replace:  envBool("NEO4J_REPLACE", false),
+		}
+		err := graph.PushNeo4jWithConfig(neoCtx, g, cfg)
+		cancel()
+		if err != nil {
+			zap.L().Error("neo4j push failed", zap.Error(err))
+		} else {
+			zap.L().Info("knowledge graph pushed to neo4j",
+				zap.String("uri", uri),
+				zap.String("database", cfg.Database),
+				zap.Bool("replace", cfg.Replace),
+			)
+		}
+	}
 }
 
 func writeGraph(path string, g graph.Graph) error {
@@ -167,7 +190,9 @@ func buildSummary(
 	var b strings.Builder
 
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	line := func() { w("────────────────────────────────────────") }
+	line := func() {
+		w("────────────────────────────────────────")
+	}
 
 	w("╔══════════════════════════════════════╗")
 	w("║       CTI EXTRACTION SUMMARY         ║")
@@ -303,10 +328,18 @@ func buildLLMClient(ctx context.Context, prefix string) (llm.Client, error) {
 }
 
 func envString(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
+	if value := cleanEnv(os.Getenv(key)); value != "" {
 		return value
 	}
 	return fallback
+}
+
+func cleanEnv(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(value, "#") {
+		return ""
+	}
+	return value
 }
 
 func envDuration(key string, fallback time.Duration) time.Duration {
@@ -329,6 +362,19 @@ func envInt64(key string, fallback int64) int64 {
 	}
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || parsed <= 0 {
+		log.Printf("ignoring invalid %s=%q", key, value)
+		return fallback
+	}
+	return parsed
+}
+
+func envBool(key string, fallback bool) bool {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
 		log.Printf("ignoring invalid %s=%q", key, value)
 		return fallback
 	}
