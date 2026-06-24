@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/playbook"
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest"
 	ingestimage "github.com/FourCoreLabs/cti-extractor/pkg/ingest/image"
 	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
@@ -80,59 +80,165 @@ func main() {
 	}
 	zap.L().Info("ingest complete", zap.String("title", doc.Title), zap.Int("markdown_len", len(doc.Markdown)))
 
+	// Stage 1: IOC extraction (parallel)
 	infraExtractor := infrastructure.New(extractionLLM)
 	execExtractor := executable.New(extractionLLM)
 
-	type result struct {
-		Infrastructure []infrastructure.Infrastructure `json:"infrastructure"`
-		Executables    []executable.Hash               `json:"executables"`
-	}
-
 	var (
-		res  result
-		mu   sync.Mutex
-		wg   sync.WaitGroup
-		errs []string
+		infra []infrastructure.Infrastructure
+		execs []executable.Hash
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+		errs  []string
 	)
 
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		infra, err := infraExtractor.Extract(ctx, doc.Markdown)
+		result, err := infraExtractor.Extract(ctx, doc.Markdown)
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
 			errs = append(errs, "infrastructure: "+err.Error())
 			return
 		}
-		res.Infrastructure = infra
+		infra = result
 	}()
 	go func() {
 		defer wg.Done()
-		execs, err := execExtractor.Extract(ctx, doc.Markdown)
+		result, err := execExtractor.Extract(ctx, doc.Markdown)
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
 			errs = append(errs, "executable: "+err.Error())
 			return
 		}
-		res.Executables = execs
+		execs = result
 	}()
 	wg.Wait()
 
 	for _, e := range errs {
-		zap.L().Error("extraction error", zap.String("detail", e))
+		zap.L().Error("ioc extraction error", zap.String("detail", e))
 	}
-	zap.L().Info("extraction complete",
-		zap.Int("infrastructure", len(res.Infrastructure)),
-		zap.Int("executables", len(res.Executables)),
+	zap.L().Info("ioc extraction complete",
+		zap.Int("infrastructure", len(infra)),
+		zap.Int("executables", len(execs)),
 	)
 
-	out, err := json.MarshalIndent(res, "", "  ")
+	// Stage 2: Playbook extraction (sequential, depends on IOCs)
+	playbookExtractor := playbook.New(extractionLLM)
+	actors, err := playbookExtractor.Extract(ctx, doc.Markdown, infra, execs)
 	if err != nil {
-		log.Fatalf("marshal result: %v", err)
+		zap.L().Error("playbook extraction error", zap.Error(err))
 	}
-	fmt.Println(string(out))
+
+	fmt.Println(buildSummary(infra, execs, actors))
+}
+
+func buildSummary(
+	infra []infrastructure.Infrastructure,
+	execs []executable.Hash,
+	actors []playbook.ThreatActor,
+) string {
+	var b strings.Builder
+
+	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	line := func() { w("────────────────────────────────────────") }
+
+	w("╔══════════════════════════════════════╗")
+	w("║       CTI EXTRACTION SUMMARY         ║")
+	w("╚══════════════════════════════════════╝")
+	b.WriteString("\n")
+
+	// ── Threat Actors & Playbooks ──────────────────────────────────────
+	if len(actors) > 0 {
+		w("## THREAT ACTORS (%d)", len(actors))
+		line()
+		for _, actor := range actors {
+			aliases := "—"
+			if len(actor.Aliases) > 0 {
+				aliases = strings.Join(actor.Aliases, ", ")
+			}
+			w("  Actor : %s", actor.Name)
+			w("  Aliases    : %s", aliases)
+			w("  Country    : %s", strOrNone(actor.Country))
+			w("  Motivation : %s", string(actor.Motivation))
+			w("  Transfers Access: %s", string(actor.TransfersAccess))
+			b.WriteString("\n")
+
+			for _, pb := range actor.Playbooks {
+				w("  ▶ Playbook: %s", pb.Name)
+				w("    %s", pb.Description)
+				b.WriteString("\n")
+				for i, step := range pb.Steps {
+					ttp := step.TTP
+					sub := ""
+					if ttp.SubtechniqueID != "" {
+						sub = fmt.Sprintf(" › %s %s", ttp.SubtechniqueID, ttp.SubtechniqueName)
+					}
+					w("    Step %d [%s %s] %s %s%s",
+						i+1, ttp.TacticID, ttp.TacticName, ttp.TechniqueID, ttp.TechniqueName, sub)
+					w("      Procedure : %s", ttp.Procedure)
+					if len(step.InfrastructureRefs) > 0 {
+						w("      Infra     : %s", strings.Join(step.InfrastructureRefs, ", "))
+					}
+					if len(step.HashRefs) > 0 {
+						w("      Hashes    : %s", strings.Join(step.HashRefs, ", "))
+					}
+					b.WriteString("\n")
+				}
+			}
+		}
+	}
+
+	// ── Infrastructure IOCs ────────────────────────────────────────────
+	w("## INFRASTRUCTURE IOCs (%d)", len(infra))
+	line()
+	if len(infra) == 0 {
+		w("  (none extracted)")
+	}
+	for _, ioc := range infra {
+		w("  %-40s  compromised:%-5s  stage:%-25s  usage:%s",
+			ioc.DomainOrIP,
+			string(ioc.IsCompromised),
+			string(ioc.AttackStage),
+			string(ioc.Usage),
+		)
+	}
+	b.WriteString("\n")
+
+	// ── Executable IOCs ────────────────────────────────────────────────
+	w("## EXECUTABLE IOCs (%d)", len(execs))
+	line()
+	if len(execs) == 0 {
+		w("  (none extracted)")
+	}
+	for _, h := range execs {
+		w("  Hash : %s", h.Hash)
+		w("    Execution  : %s", string(h.ExecutionForm))
+		w("    Filepath   : %s", strOrNone(h.Filepath))
+		w("    Cmdline    : %s", strOrNone(h.Cmdline))
+		w("    Injection  : %s", string(h.Injection))
+		if len(h.InjectedProcesses) > 0 {
+			w("    Injects → : %s", strings.Join(h.InjectedProcesses, ", "))
+		}
+		for _, f := range h.Files {
+			w("    File       : %s  masquerading:%s  role:%s", f.Filepath, string(f.IsMasquerading), string(f.Role))
+		}
+		for _, c2 := range h.C2s {
+			w("    C2         : %s  behavior:%s", c2.DomainOrIP, string(c2.C2Behavior))
+		}
+		b.WriteString("\n")
+	}
+
+	return b.String()
+}
+
+func strOrNone(s string) string {
+	if s == "" {
+		return "None"
+	}
+	return s
 }
 
 func buildLogger() *zap.Logger {
