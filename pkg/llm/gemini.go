@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"go.uber.org/zap"
 	"google.golang.org/genai"
@@ -13,6 +14,8 @@ import (
 type geminiClient struct {
 	client    *genai.Client
 	modelName string
+	// noThinking is set once a model rejects ThinkingConfig, so later calls skip it.
+	noThinking atomic.Bool
 }
 
 func NewGemini(client *genai.Client, modelName string) Client {
@@ -36,10 +39,12 @@ func (g *geminiClient) call(ctx context.Context, system string, parts []Part, sc
 	config := &genai.GenerateContentConfig{
 		CandidateCount:  1,
 		MaxOutputTokens: 8192,
-		ThinkingConfig:  &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow},
 		SafetySettings: []*genai.SafetySetting{
 			{Category: genai.HarmCategoryDangerousContent, Threshold: genai.HarmBlockThresholdBlockNone},
 		},
+	}
+	if !g.noThinking.Load() {
+		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}
 	}
 	if system != "" {
 		config.SystemInstruction = genai.NewContentFromText(system, genai.RoleModel)
@@ -64,6 +69,12 @@ func (g *geminiClient) call(ctx context.Context, system string, parts []Part, sc
 	err := retry(ctx, func() error {
 		var genErr error
 		response, genErr = g.client.Models.GenerateContent(ctx, g.modelName, message, config)
+		// ponytail: string-match the 400; SDK has no typed code. Retry once without thinking.
+		if genErr != nil && config.ThinkingConfig != nil && isThinkingUnsupported(genErr) {
+			g.noThinking.Store(true)
+			config.ThinkingConfig = nil
+			response, genErr = g.client.Models.GenerateContent(ctx, g.modelName, message, config)
+		}
 		return genErr
 	})
 	if err != nil {
@@ -73,6 +84,11 @@ func (g *geminiClient) call(ctx context.Context, system string, parts []Part, sc
 		return "", fmt.Errorf("blocked: %s", response.PromptFeedback.BlockReasonMessage)
 	}
 	return strings.TrimSpace(response.Text()), nil
+}
+
+func isThinkingUnsupported(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), "thinking") &&
+		strings.Contains(strings.ToLower(err.Error()), "not supported")
 }
 
 // jsonSchemaToGenai converts a JSON Schema (object/array/string/enum subset) to *genai.Schema.

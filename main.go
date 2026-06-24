@@ -46,18 +46,22 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
-	provider := envString("LLM_PROVIDER", "gemini")
 	zap.L().Info("starting cti-extractor",
 		zap.String("url", flag.Arg(0)),
-		zap.String("provider", provider),
+		zap.String("extraction_provider", envString("EXTRACTION_PROVIDER", "gemini")),
+		zap.String("vision_provider", envString("VISION_PROVIDER", "gemini")),
 		zap.Duration("timeout", *timeout),
 	)
 
 	httpClient := &http.Client{Timeout: envDuration("HTTP_TIMEOUT", 60*time.Second)}
 
-	extractionLLM, err := newLLMClient(ctx)
+	extractionLLM, err := buildLLMClient(ctx, "EXTRACTION")
 	if err != nil {
-		log.Fatalf("LLM setup failed: %v", err)
+		log.Fatalf("extraction LLM setup failed: %v", err)
+	}
+	visionLLM, err := buildLLMClient(ctx, "VISION")
+	if err != nil {
+		log.Fatalf("vision LLM setup failed: %v", err)
 	}
 
 	loader, err := ingest.New(ingest.Config{
@@ -67,7 +71,7 @@ func main() {
 		FirecrawlAPIKey:       os.Getenv("FIRECRAWL_API_KEY"),
 		MaxResponseBytes:      envInt64("INGEST_MAX_RESPONSE_BYTES", 20*1024*1024),
 		EnableImageEnrichment: true,
-		ImageEnricher:         ingestimage.NewImageEnricher(extractionLLM, httpClient),
+		ImageEnricher:         ingestimage.NewImageEnricher(visionLLM, httpClient, int(envInt64("IMAGE_ENRICH_CONCURRENCY", 4))),
 	})
 	if err != nil {
 		log.Fatalf("loader setup failed: %v", err)
@@ -250,34 +254,30 @@ func buildLogger() *zap.Logger {
 	return l
 }
 
-// newLLMClient selects the extraction LLM based on LLM_PROVIDER env var.
-func newLLMClient(ctx context.Context) (llm.Client, error) {
-	switch envString("LLM_PROVIDER", "gemini") {
+// buildLLMClient builds a client from <PREFIX>_PROVIDER / _API_KEY / _MODEL / _TIMEOUT.
+func buildLLMClient(ctx context.Context, prefix string) (llm.Client, error) {
+	apiKey := os.Getenv(prefix + "_API_KEY")
+	timeout := envDuration(prefix+"_TIMEOUT", 5*time.Minute)
+	switch envString(prefix+"_PROVIDER", "gemini") {
 	case "openrouter":
-		key := os.Getenv("OPENROUTER_API_KEY")
-		if key == "" {
-			return nil, fmt.Errorf("set OPENROUTER_API_KEY for openrouter provider")
+		if apiKey == "" {
+			return nil, fmt.Errorf("set %s_API_KEY for openrouter provider", prefix)
 		}
-		model := envString("OPENROUTER_MODEL", defaultOpenRouterModel)
-		return llm.NewOpenRouter(key, model, &http.Client{Timeout: envDuration("LLM_TIMEOUT", 5*time.Minute)}), nil
+		model := envString(prefix+"_MODEL", defaultOpenRouterModel)
+		return llm.NewOpenRouter(apiKey, model, &http.Client{Timeout: timeout}), nil
 	default: // gemini
-		gc, err := newGeminiClient(ctx)
+		if apiKey == "" {
+			return nil, fmt.Errorf("set %s_API_KEY for gemini provider", prefix)
+		}
+		gc, err := genai.NewClient(ctx, &genai.ClientConfig{
+			APIKey:     apiKey,
+			HTTPClient: &http.Client{Timeout: timeout},
+		})
 		if err != nil {
 			return nil, err
 		}
-		return llm.NewGemini(gc, envString("GEMINI_MODEL", defaultGeminiModel)), nil
+		return llm.NewGemini(gc, envString(prefix+"_MODEL", defaultGeminiModel)), nil
 	}
-}
-
-func newGeminiClient(ctx context.Context) (*genai.Client, error) {
-	apiKey := envString("GOOGLE_API_KEY", os.Getenv("GEMINI_API_KEY"))
-	if apiKey == "" {
-		return nil, fmt.Errorf("set GEMINI_API_KEY or GOOGLE_API_KEY")
-	}
-	return genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:     apiKey,
-		HTTPClient: &http.Client{Timeout: envDuration("LLM_TIMEOUT", 5*time.Minute)},
-	})
 }
 
 func envString(key, fallback string) string {

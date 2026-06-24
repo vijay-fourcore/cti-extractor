@@ -1,7 +1,6 @@
 package acquire
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -32,8 +31,4 @@ func clientOrDefault(client *http.Client) *http.Client {
 		return client
 	}
 	return &http.Client{Timeout: 60 * time.Second}
-}
-
-type HTMLFetcher interface {
-	FetchHTML(ctx context.Context, rawURL string) ([]byte, error)
 }

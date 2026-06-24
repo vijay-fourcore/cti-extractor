@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.uber.org/zap"
@@ -40,12 +42,16 @@ relevance: Explain briefly why the image is or is not useful for IOC/threat-inte
 context: Explain how the image relates to the current article context. If it appears unrelated or belongs to another blog/article/promotion, say so.`
 
 type ImageEnricher struct {
-	llm        llm.Client
-	httpClient *http.Client
+	llm         llm.Client
+	httpClient  *http.Client
+	concurrency int
 }
 
-func NewImageEnricher(llmClient llm.Client, httpClient *http.Client) *ImageEnricher {
-	return &ImageEnricher{llm: llmClient, httpClient: httpClient}
+func NewImageEnricher(llmClient llm.Client, httpClient *http.Client, concurrency int) *ImageEnricher {
+	if concurrency <= 0 {
+		concurrency = 4 // ponytail: fixed default, env-tunable via IMAGE_ENRICH_CONCURRENCY
+	}
+	return &ImageEnricher{llm: llmClient, httpClient: httpClient, concurrency: concurrency}
 }
 
 func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []content.Image) ([]content.Image, error) {
@@ -56,27 +62,45 @@ func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []c
 	zap.L().Debug("enriching images", zap.Int("count", len(images)), zap.String("source", sourceURL))
 	out := make([]content.Image, len(images))
 	copy(out, images)
-	relevant := 0
+
+	sem := make(chan struct{}, e.concurrency)
+	var wg sync.WaitGroup
+	var relevant atomic.Int64
 	for i := range out {
-		zap.L().Debug("analyzing image", zap.String("url", out[i].URL))
-		enrichment, err := e.analyze(ctx, sourceURL, out[i])
-		if err != nil {
-			zap.L().Debug("image analysis failed", zap.String("url", out[i].URL), zap.Error(err))
-			out[i].RelevanceReason = err.Error()
-			continue
-		}
-		out[i].Enrichment = strings.TrimSpace(enrichment)
-		if !isRelevant(enrichment) {
-			out[i].Relevant = false
-			out[i].RelevanceReason = "marked image irrelevant"
-			zap.L().Debug("image marked irrelevant", zap.String("url", out[i].URL))
-		} else {
-			relevant++
-			zap.L().Debug("image marked relevant", zap.String("url", out[i].URL))
-		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if e.enrichOne(ctx, sourceURL, &out[i]) {
+				relevant.Add(1)
+			}
+		}(i)
 	}
-	zap.L().Info("image enrichment complete", zap.Int("total", len(images)), zap.Int("relevant", relevant))
+	wg.Wait()
+
+	zap.L().Info("image enrichment complete", zap.Int("total", len(images)), zap.Int64("relevant", relevant.Load()))
 	return out, nil
+}
+
+// enrichOne analyzes a single image in place and reports whether it counts as relevant.
+func (e *ImageEnricher) enrichOne(ctx context.Context, sourceURL string, img *content.Image) bool {
+	zap.L().Debug("analyzing image", zap.String("url", img.URL))
+	enrichment, err := e.analyze(ctx, sourceURL, *img)
+	if err != nil {
+		zap.L().Debug("image analysis failed", zap.String("url", img.URL), zap.Error(err))
+		img.RelevanceReason = err.Error()
+		return false
+	}
+	img.Enrichment = strings.TrimSpace(enrichment)
+	if !isRelevant(enrichment) {
+		img.Relevant = false
+		img.RelevanceReason = "marked image irrelevant"
+		zap.L().Debug("image marked irrelevant", zap.String("url", img.URL))
+		return false
+	}
+	zap.L().Debug("image marked relevant", zap.String("url", img.URL))
+	return true
 }
 
 func (e *ImageEnricher) analyze(ctx context.Context, sourceURL string, img content.Image) (string, error) {

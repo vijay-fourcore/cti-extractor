@@ -5,10 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"path/filepath"
-	"regexp"
-	"strings"
 
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/acquire"
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
@@ -16,8 +12,6 @@ import (
 	md "github.com/FourCoreLabs/cti-extractor/pkg/ingest/markdown"
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/sanitize"
 )
-
-var providerLinkSignalRegex = regexp.MustCompile(`(?i)(\bcve-\d{4}-\d+\b|\bioc(s)?\b|\bindicator(s)?\b|\byara\b|\bstix\b|\bmalware\b|\bpayload\b|\bexploit\b|\bsample\b|\bhash(es)?\b|\bsha256\b|\bmd5\b|\bttp(s)?\b|\battack\b)`)
 
 type Config struct {
 	HTTPClient            *http.Client
@@ -195,86 +189,3 @@ func (l *Loader) scrapeProviderMarkdown(ctx context.Context, rawURL string) (str
 	return "", nil, nil
 }
 
-func addProviderLinks(doc *Document, links []string) {
-	seen := map[string]struct{}{}
-	for _, existing := range doc.Links {
-		seen[existing] = struct{}{}
-	}
-	for _, link := range links {
-		link = strings.TrimSpace(link)
-		parsed, err := url.Parse(link)
-		if link == "" || err != nil || parsed.Scheme == "" || parsed.Host == "" {
-			continue
-		}
-		if _, exists := seen[link]; exists {
-			continue
-		}
-		if !isRelevantProviderLink(parsed) {
-			continue
-		}
-		seen[link] = struct{}{}
-		doc.Links = append(doc.Links, link)
-	}
-}
-
-func addProviderImages(doc *Document, images []string) {
-	seen := map[string]struct{}{}
-	for _, existing := range doc.Images {
-		seen[existing.URL] = struct{}{}
-	}
-	for _, imageURL := range images {
-		imageURL = strings.TrimSpace(imageURL)
-		parsed, err := url.Parse(imageURL)
-		if imageURL == "" || err != nil || parsed.Scheme == "" || parsed.Host == "" {
-			continue
-		}
-		if _, exists := seen[imageURL]; exists {
-			continue
-		}
-		if sanitize.IsDecorativeImage(imageURL, "", "") {
-			continue
-		}
-		seen[imageURL] = struct{}{}
-		doc.Images = append(doc.Images, Image{
-			URL:             imageURL,
-			Relevant:        true,
-			RelevanceReason: "provider discovered image",
-		})
-	}
-}
-
-func isRelevantProviderLink(parsed *url.URL) bool {
-	path := strings.ToLower(parsed.EscapedPath())
-	query := strings.ToLower(parsed.RawQuery)
-	combined := strings.ToLower(parsed.Host + " " + path + " " + query)
-
-	if isLikelyBlogOrPromoPath(path) {
-		return false
-	}
-	if providerLinkSignalRegex.MatchString(combined) {
-		return true
-	}
-
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".txt", ".csv", ".json", ".xml", ".yar", ".yara", ".ioc", ".stix", ".zip", ".7z", ".gz":
-		return true
-	default:
-		return false
-	}
-}
-
-func isLikelyBlogOrPromoPath(path string) bool {
-	signals := []string{
-		"/blog/", "/blogs/", "/post/", "/posts/", "/article/", "/articles/",
-		"/news/", "/press/", "/category/", "/categories/", "/tag/", "/tags/",
-		"/author/", "/about", "/contact", "/privacy", "/terms", "/subscribe",
-		"/newsletter", "/webinar", "/event", "/events", "/case-stud", "/customer",
-		"/product", "/products", "/pricing", "/demo",
-	}
-	for _, signal := range signals {
-		if strings.Contains(path, signal) {
-			return true
-		}
-	}
-	return false
-}
