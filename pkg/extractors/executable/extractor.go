@@ -1,1 +1,143 @@
 package executable
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+)
+
+var executableSchema = json.RawMessage(`{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "hash":               { "type": "string" },
+      "execution_form":     { "type": "string", "enum": ["filebased", "fileless", "None"] },
+      "filepath":           { "type": "string" },
+      "injection":          { "type": "string", "enum": ["true", "false", "None"] },
+      "injected_processes": { "type": "array", "items": { "type": "string" } },
+      "cmdline":            { "type": "string" },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "filepath":        { "type": "string" },
+            "is_masquerading": { "type": "string", "enum": ["true", "false", "None"] },
+            "role":            { "type": "string", "enum": ["component", "output", "None"] }
+          },
+          "required": ["filepath", "is_masquerading", "role"]
+        }
+      },
+      "c2s": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "domain_or_IP": { "type": "string" },
+            "c2_behavior":  { "type": "string", "enum": ["active", "passive", "None"] }
+          },
+          "required": ["domain_or_IP", "c2_behavior"]
+        }
+      }
+    },
+    "required": ["hash", "execution_form", "filepath", "injection", "injected_processes", "cmdline", "files", "c2s"]
+  }
+}`)
+
+const extractionPrompt = `You are a structured threat intelligence extraction engine. Extract every executable entity (malware sample or tool identified by a cryptographic hash) from the threat intelligence report provided.
+
+## Output
+Return a JSON array only — no prose, no markdown, no explanation.
+Each element maps to one unique hash (MD5, SHA1, or SHA256) observed in the report.
+Use empty string "" for string fields with no evidence. Use empty array [] for list fields with no evidence.
+
+## Evidence and inference
+- Use only information that is explicitly stated or strongly implied in the report.
+- Confidence levels:
+  - High: explicit statements or direct behavioural descriptions.
+  - Medium: strongly implied and supported by multiple consistent observations.
+  - Low: weak or speculative — ignore low-confidence signals when assigning values.
+- Absence of evidence for one label is not evidence for another.
+
+## Decision framework (applies to all enum fields)
+1. Identify candidate labels (set C) = labels in the field's allowed set (excluding 'None') that have explicit or strongly implied evidence.
+2. If C is empty: assign 'None'.
+3. If |C|=1: assign that label.
+4. If |C|>1: assign the label with the highest confidence evidence.
+
+## Field definitions
+
+### hash (string)
+The exact hash string as it appears in the report (MD5, SHA1, or SHA256). One record per unique hash value. Do not normalise or lowercase.
+
+### execution_form (enum: "filebased" | "fileless" | "None")
+- "filebased": the sample is written to disk and executed as a file.
+- "fileless": the sample executes entirely in memory without touching disk (e.g. reflective injection, living-off-the-land, script-in-registry).
+- "None": execution form is not determinable from the report.
+
+### filepath (string)
+The on-disk path where the sample resides or is dropped, exactly as stated in the report. Empty string if not mentioned.
+
+### injection (enum: "true" | "false" | "None")
+- "true": the sample explicitly performs process injection (e.g. DLL injection, shellcode injection, process hollowing, thread hijacking).
+- "false": the report explicitly states no injection is performed.
+- "None": injection behaviour is not determinable.
+
+### injected_processes (array of strings)
+List of process names or paths that the sample injects into, exactly as stated. Empty array if injection is absent or targets are not named.
+
+### cmdline (string)
+The command-line string used to execute the sample, exactly as stated in the report. Empty string if not mentioned.
+
+### files (array of File objects)
+Files created, dropped, or modified by this sample. Each File object:
+- filepath (string): exact path as stated in the report.
+- is_masquerading (enum: "true" | "false" | "None"):
+  - "true": the file deliberately mimics a legitimate file name, extension, or location to avoid detection.
+  - "false": explicitly stated as not masquerading.
+  - "None": not determinable.
+- role (enum: "component" | "output" | "None"):
+  - "component": a supporting file required for the sample to function (config, plugin, loader, dependency).
+  - "output": a file produced as a result of the sample's activity (exfiltrated data, dropped payload, log).
+  - "None": role is not determinable.
+
+Empty array if no associated files are mentioned.
+
+### c2s (array of C2 objects)
+Command-and-control endpoints contacted by this sample. Each C2 object:
+- domain_or_IP (string): exact domain or IP as stated in the report.
+- c2_behavior (enum: "active" | "passive" | "None"):
+  - "active": the sample initiates outbound connections to the C2 (beacon, check-in, polling).
+  - "passive": the sample listens for inbound instructions (reverse shell listener, bind shell).
+  - "None": direction is not determinable.
+
+Empty array if no C2 communication is mentioned for this sample.
+
+## Scope rules
+- Extract every unique hash that represents a malware sample, tool, loader, dropper, or attacker-controlled executable.
+- Exclude hashes belonging to legitimate unmodified system files used only as injection victims, unless the report attributes malicious behaviour to that specific hash.
+- Do not hallucinate hashes or file paths. If a value is uncertain, use empty string or empty array rather than guessing.`
+
+type Extractor struct {
+	llm llm.Client
+}
+
+func New(llm llm.Client) *Extractor {
+	return &Extractor{llm: llm}
+}
+
+func (e *Extractor) Extract(ctx context.Context, markdown string) ([]Hash, error) {
+	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: markdown}}, executableSchema)
+	if err != nil {
+		return nil, fmt.Errorf("executable extraction: %w", err)
+	}
+
+	var results []Hash
+	if err := json.Unmarshal([]byte(raw), &results); err != nil {
+		return nil, fmt.Errorf("parse executable response: %w", err)
+	}
+	return results, nil
+}
