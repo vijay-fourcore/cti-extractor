@@ -12,6 +12,7 @@ import (
 
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest"
 	ingestimage "github.com/FourCoreLabs/cti-extractor/pkg/ingest/image"
+	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
 	"github.com/joho/godotenv"
 	"google.golang.org/genai"
 )
@@ -48,7 +49,7 @@ func main() {
 		FirecrawlAPIKey:       os.Getenv("FIRECRAWL_API_KEY"),
 		MaxResponseBytes:      envInt64("INGEST_MAX_RESPONSE_BYTES", 20*1024*1024),
 		EnableImageEnrichment: true,
-		ImageEnricher:         ingestimage.NewGeminiEnricher(geminiClient, modelName, httpClient),
+		ImageEnricher:         ingestimage.NewImageEnricher(llm.NewGemini(geminiClient, modelName), httpClient),
 	})
 	if err != nil {
 		log.Fatalf("loader setup failed: %v", err)
