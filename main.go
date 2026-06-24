@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/playbook"
+	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest"
 	ingestimage "github.com/FourCoreLabs/cti-extractor/pkg/ingest/image"
 	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
@@ -35,6 +37,7 @@ func main() {
 	defer logger.Sync() //nolint:errcheck
 
 	timeout := flag.Duration("timeout", envDuration("INGEST_TIMEOUT", 10*time.Minute), "overall ingest timeout")
+	outPath := flag.String("out", "graph.json", "path to write the knowledge graph JSON")
 	flag.Parse()
 
 	if flag.NArg() != 1 {
@@ -137,6 +140,23 @@ func main() {
 	}
 
 	fmt.Println(buildSummary(infra, execs, actors))
+
+	// Phase 3: assemble + persist the knowledge graph.
+	g := graph.Build(infra, execs, actors)
+	if err := writeGraph(*outPath, g); err != nil {
+		zap.L().Error("write graph failed", zap.String("path", *outPath), zap.Error(err))
+	} else {
+		zap.L().Info("knowledge graph written", zap.String("path", *outPath),
+			zap.Int("nodes", len(g.Nodes)), zap.Int("edges", len(g.Edges)))
+	}
+}
+
+func writeGraph(path string, g graph.Graph) error {
+	data, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 func buildSummary(

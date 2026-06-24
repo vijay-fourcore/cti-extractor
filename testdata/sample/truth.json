@@ -1,0 +1,11 @@
+{
+  "infrastructure_iocs": [
+    "payload.evil-demo.example",
+    "185.10.10.10",
+    "exfil.evil-demo.example"
+  ],
+  "hashes": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ]
+}

@@ -46,8 +46,9 @@ func (c *openRouterClient) call(ctx context.Context, system string, parts []Part
 	messages = append(messages, map[string]any{"role": "user", "content": buildContent(parts)})
 
 	body := map[string]any{
-		"model":    c.modelName,
-		"messages": messages,
+		"model":       c.modelName,
+		"messages":    messages,
+		"temperature": 0, // deterministic extraction
 	}
 	if c.maxTokens > 0 {
 		body["max_tokens"] = c.maxTokens

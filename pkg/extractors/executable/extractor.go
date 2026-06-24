@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -124,6 +125,19 @@ Empty array if no C2 communication is mentioned for this sample.
 - Exclude hashes belonging to legitimate unmodified system files used only as injection victims, unless the report attributes malicious behaviour to that specific hash.
 - Do not hallucinate hashes or file paths. If a value is uncertain, use empty string or empty array rather than guessing.`
 
+var hashListSchema = json.RawMessage(`{"type":"array","items":{"type":"string"}}`)
+
+const selectPrompt = `You are a threat intelligence IOC selector. From the report, list every cryptographic hash (MD5, SHA1, or SHA256) of malicious or attacker-used software.
+
+## Output
+Return a JSON array of strings only — each a unique hash exactly as it appears (do not normalise or lowercase).
+Hashes appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, and "### Image" enrichment sections. Scan ALL of them.
+
+## Selection rules
+- Include hashes of malware samples, tools, loaders, droppers, or attacker-controlled executables.
+- Exclude hashes of legitimate unmodified third-party/system binaries unless the report attributes malicious behaviour to that specific hash.
+- Do not hallucinate hashes.`
+
 type Extractor struct {
 	llm llm.Client
 }
@@ -132,17 +146,61 @@ func New(llm llm.Client) *Extractor {
 	return &Extractor{llm: llm}
 }
 
+// Extract runs the paper's two-step flow: select hashes, then classify their attributes.
 func (e *Extractor) Extract(ctx context.Context, markdown string) ([]Hash, error) {
-	zap.L().Info("extracting executables")
-	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: markdown}}, executableSchema)
+	hashes, err := e.selectHashes(ctx, markdown)
 	if err != nil {
-		return nil, fmt.Errorf("executable extraction: %w", err)
+		return nil, err
 	}
+	if len(hashes) == 0 {
+		zap.L().Info("executable extraction complete", zap.Int("count", 0))
+		return nil, nil
+	}
+	return e.classify(ctx, markdown, hashes)
+}
 
+func (e *Extractor) selectHashes(ctx context.Context, markdown string) ([]string, error) {
+	zap.L().Info("selecting executable hashes")
+	raw, err := e.llm.GenerateJSON(ctx, selectPrompt, []llm.Part{{Text: markdown}}, hashListSchema)
+	if err != nil {
+		return nil, fmt.Errorf("executable selection: %w", err)
+	}
+	var hashes []string
+	if err := json.Unmarshal([]byte(raw), &hashes); err != nil {
+		return nil, fmt.Errorf("parse executable selection: %w", err)
+	}
+	return dedupeStrings(hashes), nil
+}
+
+func (e *Extractor) classify(ctx context.Context, markdown string, hashes []string) ([]Hash, error) {
+	zap.L().Info("classifying executables", zap.Int("count", len(hashes)))
+	listJSON, _ := json.Marshal(hashes)
+	userMsg := fmt.Sprintf("## Threat Intelligence Report\n%s\n\n## Hashes to classify\nClassify exactly these %d hashes, one record each, in the same order:\n%s", markdown, len(hashes), listJSON)
+	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: userMsg}}, executableSchema)
+	if err != nil {
+		return nil, fmt.Errorf("executable classification: %w", err)
+	}
 	var results []Hash
 	if err := json.Unmarshal([]byte(raw), &results); err != nil {
 		return nil, fmt.Errorf("parse executable response: %w", err)
 	}
 	zap.L().Info("executable extraction complete", zap.Int("count", len(results)))
 	return results, nil
+}
+
+func dedupeStrings(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
 }

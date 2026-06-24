@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -75,6 +76,19 @@ The domain or IP, refanged to canonical form: convert any defanged indicator (hx
 - If a domain and an IP resolve to the same host but both appear distinctly in the report, emit separate records.
 - Do not hallucinate indicators. If uncertain whether a string is infrastructure, omit it.`
 
+var iocListSchema = json.RawMessage(`{"type":"array","items":{"type":"string"}}`)
+
+const selectPrompt = `You are a threat intelligence IOC selector. From the report, list every infrastructure indicator (domain or IP address) that played an ACTIVE role in the adversary activity.
+
+## Output
+Return a JSON array of strings only — each a unique domain or IP, refanged to canonical form (hxxp→http, [.]→., (.)→., [dot]→., [at]→@, [:]→:).
+Indicators appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, the "## Extracted Links" list, and "### Image" enrichment sections. Scan ALL of them.
+
+## Selection rules
+- Include domains/IPs used as attacker infrastructure: C2, payload hosting, phishing/delivery, exfiltration.
+- Exclude benign or passively-mentioned infrastructure (vendor sites, references, the victim's own infrastructure unless weaponized by the attacker).
+- Do not hallucinate. If uncertain whether a string is attacker infrastructure, omit it.`
+
 type Extractor struct {
 	llm llm.Client
 }
@@ -83,17 +97,61 @@ func New(llm llm.Client) *Extractor {
 	return &Extractor{llm: llm}
 }
 
+// Extract runs the paper's two-step flow: select atomic IOCs, then classify their attributes.
 func (e *Extractor) Extract(ctx context.Context, markdown string) ([]Infrastructure, error) {
-	zap.L().Info("extracting infrastructure")
-	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: markdown}}, infrastructureSchema)
+	iocs, err := e.selectIOCs(ctx, markdown)
 	if err != nil {
-		return nil, fmt.Errorf("infrastructure extraction: %w", err)
+		return nil, err
 	}
+	if len(iocs) == 0 {
+		zap.L().Info("infrastructure extraction complete", zap.Int("count", 0))
+		return nil, nil
+	}
+	return e.classify(ctx, markdown, iocs)
+}
 
+func (e *Extractor) selectIOCs(ctx context.Context, markdown string) ([]string, error) {
+	zap.L().Info("selecting infrastructure IOCs")
+	raw, err := e.llm.GenerateJSON(ctx, selectPrompt, []llm.Part{{Text: markdown}}, iocListSchema)
+	if err != nil {
+		return nil, fmt.Errorf("infrastructure selection: %w", err)
+	}
+	var iocs []string
+	if err := json.Unmarshal([]byte(raw), &iocs); err != nil {
+		return nil, fmt.Errorf("parse infrastructure selection: %w", err)
+	}
+	return dedupeStrings(iocs), nil
+}
+
+func (e *Extractor) classify(ctx context.Context, markdown string, iocs []string) ([]Infrastructure, error) {
+	zap.L().Info("classifying infrastructure", zap.Int("count", len(iocs)))
+	listJSON, _ := json.Marshal(iocs)
+	userMsg := fmt.Sprintf("## Threat Intelligence Report\n%s\n\n## Infrastructure indicators to classify\nClassify exactly these %d indicators, one record each, in the same order:\n%s", markdown, len(iocs), listJSON)
+	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: userMsg}}, infrastructureSchema)
+	if err != nil {
+		return nil, fmt.Errorf("infrastructure classification: %w", err)
+	}
 	var results []Infrastructure
 	if err := json.Unmarshal([]byte(raw), &results); err != nil {
 		return nil, fmt.Errorf("parse infrastructure response: %w", err)
 	}
 	zap.L().Info("infrastructure extraction complete", zap.Int("count", len(results)))
 	return results, nil
+}
+
+func dedupeStrings(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
 }

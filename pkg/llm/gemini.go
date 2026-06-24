@@ -63,9 +63,11 @@ func (g *geminiClient) GenerateJSON(ctx context.Context, system string, parts []
 
 func (g *geminiClient) call(ctx context.Context, system string, parts []Part, schema *genai.Schema) (string, error) {
 	zap.L().Debug("gemini request", zap.String("model", g.modelName), zap.Bool("json_mode", schema != nil), zap.Int("parts", len(parts)))
+	zeroTemp := float32(0) // deterministic extraction (paper notes drift even at temp=0)
 	config := &genai.GenerateContentConfig{
 		CandidateCount:  1,
 		MaxOutputTokens: g.maxTokens,
+		Temperature:     &zeroTemp,
 		SafetySettings: []*genai.SafetySetting{
 			{Category: genai.HarmCategoryDangerousContent, Threshold: genai.HarmBlockThresholdBlockNone},
 		},

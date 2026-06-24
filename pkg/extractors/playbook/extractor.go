@@ -205,6 +205,13 @@ func (e *Extractor) Extract(
 	if err := json.Unmarshal([]byte(raw), &results); err != nil {
 		return nil, fmt.Errorf("parse playbook response: %w", err)
 	}
-	zap.L().Info("playbook extraction complete", zap.Int("threat_actors", len(results)))
+
+	cleared := validateAttack(results)
+	dropped := filterRefs(results, infra, hashes)
+	zap.L().Info("playbook extraction complete",
+		zap.Int("threat_actors", len(results)),
+		zap.Int("attack_ids_cleared", cleared),
+		zap.Int("dangling_refs_dropped", dropped),
+	)
 	return results, nil
 }
