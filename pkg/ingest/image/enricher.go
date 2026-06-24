@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/acquire"
 	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
 	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
@@ -51,11 +53,15 @@ func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []c
 		return images, nil
 	}
 
+	zap.L().Debug("enriching images", zap.Int("count", len(images)), zap.String("source", sourceURL))
 	out := make([]content.Image, len(images))
 	copy(out, images)
+	relevant := 0
 	for i := range out {
+		zap.L().Debug("analyzing image", zap.String("url", out[i].URL))
 		enrichment, err := e.analyze(ctx, sourceURL, out[i])
 		if err != nil {
+			zap.L().Debug("image analysis failed", zap.String("url", out[i].URL), zap.Error(err))
 			out[i].RelevanceReason = err.Error()
 			continue
 		}
@@ -63,8 +69,13 @@ func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []c
 		if !isRelevant(enrichment) {
 			out[i].Relevant = false
 			out[i].RelevanceReason = "marked image irrelevant"
+			zap.L().Debug("image marked irrelevant", zap.String("url", out[i].URL))
+		} else {
+			relevant++
+			zap.L().Debug("image marked relevant", zap.String("url", out[i].URL))
 		}
 	}
+	zap.L().Info("image enrichment complete", zap.Int("total", len(images)), zap.Int("relevant", relevant))
 	return out, nil
 }
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"go.uber.org/zap"
+
 	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
 )
 
@@ -81,6 +83,7 @@ func New(llm llm.Client) *Extractor {
 }
 
 func (e *Extractor) Extract(ctx context.Context, markdown string) ([]Infrastructure, error) {
+	zap.L().Info("extracting infrastructure")
 	raw, err := e.llm.GenerateJSON(ctx, extractionPrompt, []llm.Part{{Text: markdown}}, infrastructureSchema)
 	if err != nil {
 		return nil, fmt.Errorf("infrastructure extraction: %w", err)
@@ -90,5 +93,6 @@ func (e *Extractor) Extract(ctx context.Context, markdown string) ([]Infrastruct
 	if err := json.Unmarshal([]byte(raw), &results); err != nil {
 		return nil, fmt.Errorf("parse infrastructure response: %w", err)
 	}
+	zap.L().Info("infrastructure extraction complete", zap.Int("count", len(results)))
 	return results, nil
 }

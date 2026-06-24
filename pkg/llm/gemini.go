@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
+	"go.uber.org/zap"
 	"google.golang.org/genai"
 )
 
@@ -32,6 +32,7 @@ func (g *geminiClient) GenerateJSON(ctx context.Context, system string, parts []
 }
 
 func (g *geminiClient) call(ctx context.Context, system string, parts []Part, schema *genai.Schema) (string, error) {
+	zap.L().Debug("gemini request", zap.String("model", g.modelName), zap.Bool("json_mode", schema != nil), zap.Int("parts", len(parts)))
 	config := &genai.GenerateContentConfig{
 		CandidateCount:  1,
 		MaxOutputTokens: 8192,
@@ -146,30 +147,3 @@ func jsonSchemaToGenai(raw json.RawMessage) (*genai.Schema, error) {
 	return gs, nil
 }
 
-func retry(ctx context.Context, fn func() error) error {
-	var err error
-	baseDelay := 2 * time.Second
-	for i := 0; i < 7; i++ {
-		err = fn()
-		if err == nil {
-			return nil
-		}
-		if !isRateLimit(err) {
-			return err
-		}
-		select {
-		case <-time.After(baseDelay * time.Duration(1<<i)):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	return err
-}
-
-func isRateLimit(err error) bool {
-	if err == nil {
-		return false
-	}
-	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests") || strings.Contains(lower, "429")
-}
