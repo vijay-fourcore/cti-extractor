@@ -13,9 +13,9 @@ func actorsWith(step Step) []ThreatActor {
 
 func TestValidateAttackClearsHallucinatedIDs(t *testing.T) {
 	actors := actorsWith(Step{TTP: TTP{
-		TacticID:       "TA0001",     // valid
-		TechniqueID:    "T9999",      // hallucinated
-		SubtechniqueID: "T1566.001",  // valid
+		TacticID:       "TA0001",    // valid
+		TechniqueID:    "T9999",     // hallucinated
+		SubtechniqueID: "T1566.001", // valid
 	}})
 
 	cleared := validateAttack(actors)
@@ -49,5 +49,23 @@ func TestFilterRefsDropsUnknownIOCs(t *testing.T) {
 	}
 	if len(step.HashRefs) != 1 || step.HashRefs[0] != "abc" {
 		t.Fatalf("hash refs = %v", step.HashRefs)
+	}
+}
+
+func TestFilterRefsKeepsDifferentCaseRefs(t *testing.T) {
+	actors := actorsWith(Step{
+		InfrastructureRefs: []string{"example.com"},
+		HashRefs:           []string{"abc"},
+	})
+	infra := []infrastructure.Infrastructure{{DomainOrIP: "Example.COM"}}
+	hashes := []executable.Hash{{Hash: "ABC"}}
+
+	dropped := filterRefs(actors, infra, hashes)
+	if dropped != 0 {
+		t.Fatalf("dropped = %d, want 0", dropped)
+	}
+	step := actors[0].Playbooks[0].Steps[0]
+	if len(step.InfrastructureRefs) != 1 || len(step.HashRefs) != 1 {
+		t.Fatalf("refs = %#v %#v", step.InfrastructureRefs, step.HashRefs)
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
 )
 
-var nodeLabels = []string{TypeThreatActor, TypePlaybook, TypeStep, TypeInfrastructure, TypeHash}
-var relTypes = []string{RelHasPlaybook, RelHasStep, RelNext, RelInvolves, RelContacts}
+var nodeLabels = []string{TypeThreatActor, TypePlaybook, TypeStep, TypeInfrastructure, TypeHash, TypeReport}
+var relTypes = []string{RelHasPlaybook, RelHasStep, RelNext, RelInvolves, RelContacts, RelExtracted}
 
 type Neo4jConfig struct {
 	URI      string
@@ -97,7 +97,8 @@ func PushNeo4jWithConfig(ctx context.Context, g Graph, cfg Neo4jConfig) error {
 				return nil, fmt.Errorf("edge %q -> %q references missing target node", e.From, e.To)
 			}
 			q := edgeCypher(fromType, toType, e.Rel)
-			if err := runTx(ctx, tx, q, map[string]any{"from": e.From, "to": e.To}); err != nil {
+			props := cypherProps(e.Props)
+			if err := runTx(ctx, tx, q, map[string]any{"from": e.From, "to": e.To, "props": props}); err != nil {
 				return nil, fmt.Errorf("upsert edge %q -[%s]-> %q: %w", e.From, e.Rel, e.To, err)
 			}
 		}
@@ -185,7 +186,7 @@ func nodeTypeIndex(g Graph) (map[string]string, error) {
 }
 
 func edgeCypher(fromType, toType, rel string) string {
-	return fmt.Sprintf("MATCH (a:%s {id:$from}), (b:%s {id:$to}) MERGE (a)-[:%s]->(b)", fromType, toType, rel)
+	return fmt.Sprintf("MATCH (a:%s {id:$from}), (b:%s {id:$to}) MERGE (a)-[r:%s]->(b) SET r += $props", fromType, toType, rel)
 }
 
 func contains(xs []string, s string) bool {

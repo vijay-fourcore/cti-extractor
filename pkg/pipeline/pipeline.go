@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
@@ -24,6 +25,10 @@ type Config struct {
 	FirecrawlAPIKey       string
 	MaxResponseBytes      int64
 	ImageEnrichConcurrent int
+	ExtractionProvider    string
+	ExtractionModel       string
+	VisionProvider        string
+	VisionModel           string
 }
 
 type Result struct {
@@ -93,10 +98,20 @@ func Run(ctx context.Context, url string, cfg Config) (Result, error) {
 		zap.L().Error("playbook extraction failed", zap.Error(err))
 	}
 
+	infra, execs, actors = Normalize(infra, execs, actors)
+	meta := graph.ReportMeta{
+		URL:                doc.SourceURL,
+		Title:              doc.Title,
+		ExtractedAt:        time.Now().UTC(),
+		ExtractionProvider: cfg.ExtractionProvider,
+		ExtractionModel:    cfg.ExtractionModel,
+		VisionProvider:     cfg.VisionProvider,
+		VisionModel:        cfg.VisionModel,
+	}
 	return Result{
 		Infrastructure: infra,
 		Executables:    execs,
 		Actors:         actors,
-		Graph:          graph.Build(infra, execs, actors),
+		Graph:          graph.Build(meta, infra, execs, actors),
 	}, nil
 }

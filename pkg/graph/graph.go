@@ -5,6 +5,7 @@ package graph
 
 import (
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -20,12 +21,14 @@ const (
 	TypeStep           = "Step"
 	TypeInfrastructure = "Infrastructure"
 	TypeHash           = "Hash"
+	TypeReport         = "Report"
 
 	RelHasPlaybook = "HAS_PLAYBOOK"
 	RelHasStep     = "HAS_STEP"
 	RelNext        = "NEXT"
 	RelInvolves    = "INVOLVES"
 	RelContacts    = "CONTACTS"
+	RelExtracted   = "EXTRACTED"
 )
 
 type Node struct {
@@ -35,9 +38,10 @@ type Node struct {
 }
 
 type Edge struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-	Rel  string `json:"rel"`
+	From  string         `json:"from"`
+	To    string         `json:"to"`
+	Rel   string         `json:"rel"`
+	Props map[string]any `json:"props,omitempty"`
 }
 
 type Graph struct {
@@ -45,13 +49,39 @@ type Graph struct {
 	Edges []Edge `json:"edges"`
 }
 
+type ReportMeta struct {
+	URL                string    `json:"url"`
+	Title              string    `json:"title"`
+	ExtractedAt        time.Time `json:"extracted_at"`
+	ExtractionProvider string    `json:"extraction_provider"`
+	ExtractionModel    string    `json:"extraction_model"`
+	VisionProvider     string    `json:"vision_provider"`
+	VisionModel        string    `json:"vision_model"`
+}
+
 func infraID(v string) string { return "infra:" + v }
 func hashID(v string) string  { return "hash:" + v }
+func reportID(v string) string {
+	if v == "" {
+		return "report:unknown"
+	}
+	return "report:" + v
+}
 
 // Build assembles the knowledge graph and drops dangling edges (refs to IOCs that were
 // never extracted). Integrity stats are logged.
-func Build(infra []infrastructure.Infrastructure, execs []executable.Hash, actors []playbook.ThreatActor) Graph {
+func Build(meta ReportMeta, infra []infrastructure.Infrastructure, execs []executable.Hash, actors []playbook.ThreatActor) Graph {
 	b := newBuilder()
+	rid := reportID(meta.URL)
+	b.addNode(rid, TypeReport, map[string]any{
+		"url":                 meta.URL,
+		"title":               meta.Title,
+		"extracted_at":        meta.ExtractedAt.Format(time.RFC3339),
+		"extraction_provider": meta.ExtractionProvider,
+		"extraction_model":    meta.ExtractionModel,
+		"vision_provider":     meta.VisionProvider,
+		"vision_model":        meta.VisionModel,
+	})
 
 	for _, in := range infra {
 		if in.DomainOrIP == "" {
@@ -62,7 +92,10 @@ func Build(infra []infrastructure.Infrastructure, execs []executable.Hash, actor
 			"is_compromised": in.IsCompromised,
 			"attack_stage":   in.AttackStage,
 			"usage":          in.Usage,
+			"evidence":       in.Evidence,
+			"confidence":     in.Confidence,
 		})
+		b.addEdge(rid, infraID(in.DomainOrIP), RelExtracted, factProps(in.Evidence, in.Confidence))
 	}
 
 	for _, h := range execs {
@@ -77,7 +110,10 @@ func Build(infra []infrastructure.Infrastructure, execs []executable.Hash, actor
 			"injected_processes": h.InjectedProcesses,
 			"cmdline":            h.Cmdline,
 			"files":              h.Files,
+			"evidence":           h.Evidence,
+			"confidence":         h.Confidence,
 		})
+		b.addEdge(rid, hashID(h.Hash), RelExtracted, factProps(h.Evidence, h.Confidence))
 		for _, c2 := range h.C2s {
 			if c2.DomainOrIP == "" {
 				continue
@@ -85,8 +121,9 @@ func Build(infra []infrastructure.Infrastructure, execs []executable.Hash, actor
 			id := infraID(c2.DomainOrIP)
 			if !b.hasNode(id) { // C2 endpoint not in the infrastructure list — add a minimal node
 				b.addNode(id, TypeInfrastructure, map[string]any{"domain_or_IP": c2.DomainOrIP})
+				b.addEdge(rid, id, RelExtracted, nil)
 			}
-			b.addEdge(hashID(h.Hash), id, RelContacts)
+			b.addEdge(hashID(h.Hash), id, RelContacts, factProps(h.Evidence, h.Confidence))
 		}
 	}
 
@@ -98,23 +135,35 @@ func Build(infra []infrastructure.Infrastructure, execs []executable.Hash, actor
 			"country":          actor.Country,
 			"motivation":       actor.Motivation,
 			"transfers_access": actor.TransfersAccess,
+			"evidence":         actor.Evidence,
+			"confidence":       actor.Confidence,
 		})
+		b.addEdge(rid, aid, RelExtracted, factProps(actor.Evidence, actor.Confidence))
 		for pi, pb := range actor.Playbooks {
 			pid := fallbackID(pb.ID, fmt.Sprintf("%s-playbook-%d", aid, pi+1))
-			b.addNode(pid, TypePlaybook, map[string]any{"name": pb.Name, "description": pb.Description})
-			b.addEdge(aid, pid, RelHasPlaybook)
+			b.addNode(pid, TypePlaybook, map[string]any{
+				"name":        pb.Name,
+				"description": pb.Description,
+				"evidence":    pb.Evidence,
+				"confidence":  pb.Confidence,
+			})
+			b.addEdge(aid, pid, RelHasPlaybook, factProps(pb.Evidence, pb.Confidence))
 			for si, st := range pb.Steps {
 				sid := fallbackID(st.ID, fmt.Sprintf("%s-step-%d", pid, si+1))
-				b.addNode(sid, TypeStep, map[string]any{"ttp": st.TTP})
-				b.addEdge(pid, sid, RelHasStep)
+				b.addNode(sid, TypeStep, map[string]any{
+					"ttp":        st.TTP,
+					"evidence":   st.Evidence,
+					"confidence": st.Confidence,
+				})
+				b.addEdge(pid, sid, RelHasStep, factProps(st.Evidence, st.Confidence))
 				if st.NextStepID != "" {
-					b.addEdge(sid, st.NextStepID, RelNext)
+					b.addEdge(sid, st.NextStepID, RelNext, factProps(st.Evidence, st.Confidence))
 				}
 				for _, ref := range st.InfrastructureRefs {
-					b.addEdge(sid, infraID(ref), RelInvolves)
+					b.addEdge(sid, infraID(ref), RelInvolves, factProps(st.Evidence, st.Confidence))
 				}
 				for _, ref := range st.HashRefs {
-					b.addEdge(sid, hashID(ref), RelInvolves)
+					b.addEdge(sid, hashID(ref), RelInvolves, factProps(st.Evidence, st.Confidence))
 				}
 			}
 		}
@@ -153,8 +202,22 @@ func (b *builder) hasNode(id string) bool {
 	return ok
 }
 
-func (b *builder) addEdge(from, to, rel string) {
-	b.g.Edges = append(b.g.Edges, Edge{From: from, To: to, Rel: rel})
+func (b *builder) addEdge(from, to, rel string, props map[string]any) {
+	b.g.Edges = append(b.g.Edges, Edge{From: from, To: to, Rel: rel, Props: props})
+}
+
+func factProps(evidence, confidence string) map[string]any {
+	props := map[string]any{}
+	if evidence != "" {
+		props["evidence"] = evidence
+	}
+	if confidence != "" {
+		props["confidence"] = confidence
+	}
+	if len(props) == 0 {
+		return nil
+	}
+	return props
 }
 
 func (b *builder) finalize() Graph {

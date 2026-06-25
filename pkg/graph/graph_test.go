@@ -26,10 +26,17 @@ func TestBuildWiresGraphAndDropsDanglingRefs(t *testing.T) {
 		}},
 	}}
 
-	g := Build(infra, execs, actors)
+	g := Build(ReportMeta{URL: "https://example.com/report", Title: "Threat Report"}, infra, execs, actors)
 
-	if !hasNode(g, infraID("1.2.3.4")) || !hasNode(g, hashID("abc")) {
+	if !hasNode(g, reportID("https://example.com/report")) ||
+		!hasNode(g, infraID("1.2.3.4")) ||
+		!hasNode(g, hashID("abc")) {
 		t.Fatalf("expected infra+hash nodes, got %+v", g.Nodes)
+	}
+	if !hasEdge(g, reportID("https://example.com/report"), "actor-1", RelExtracted) ||
+		!hasEdge(g, reportID("https://example.com/report"), infraID("1.2.3.4"), RelExtracted) ||
+		!hasEdge(g, reportID("https://example.com/report"), hashID("abc"), RelExtracted) {
+		t.Fatalf("expected report provenance edges")
 	}
 	// C2 endpoint not in the infra list still gets a node + CONTACTS edge.
 	if !hasNode(g, infraID("5.6.7.8")) {
@@ -58,13 +65,38 @@ func TestBuildWiresGraphAndDropsDanglingRefs(t *testing.T) {
 	}
 }
 
+func TestBuildCopiesEvidenceConfidenceToProps(t *testing.T) {
+	g := Build(
+		ReportMeta{URL: "https://example.com/report"},
+		[]infrastructure.Infrastructure{{
+			DomainOrIP: "1.2.3.4",
+			Evidence:   "connected to 1.2.3.4",
+			Confidence: "high",
+		}},
+		nil,
+		nil,
+	)
+
+	n := findNode(g, infraID("1.2.3.4"))
+	if n == nil {
+		t.Fatalf("missing infrastructure node")
+	}
+	if n.Props["evidence"] != "connected to 1.2.3.4" || n.Props["confidence"] != "high" {
+		t.Fatalf("unexpected props: %#v", n.Props)
+	}
+}
+
 func hasNode(g Graph, id string) bool {
+	return findNode(g, id) != nil
+}
+
+func findNode(g Graph, id string) *Node {
 	for _, n := range g.Nodes {
 		if n.ID == id {
-			return true
+			return &n
 		}
 	}
-	return false
+	return nil
 }
 
 func hasEdge(g Graph, from, to, rel string) bool {

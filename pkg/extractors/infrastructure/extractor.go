@@ -19,9 +19,11 @@ var infrastructureSchema = json.RawMessage(`{
       "domain_or_IP":   { "type": "string" },
       "is_compromised": { "type": "string", "enum": ["true", "false", "None"] },
       "attack_stage":   { "type": "string", "enum": ["initial_access", "post_initial_access", "both", "None"] },
-      "usage":          { "type": "string", "enum": ["C2", "hosting", "both", "None"] }
+      "usage":          { "type": "string", "enum": ["C2", "hosting", "both", "None"] },
+      "evidence":       { "type": "string" },
+      "confidence":     { "type": "string", "enum": ["high", "medium", "low", "None"] }
     },
-    "required": ["domain_or_IP", "is_compromised", "attack_stage", "usage"]
+    "required": ["domain_or_IP", "is_compromised", "attack_stage", "usage", "evidence", "confidence"]
   }
 }`)
 
@@ -30,6 +32,7 @@ const extractionPrompt = `You are a structured threat intelligence extraction en
 ## Output
 Return a JSON array only — no prose, no markdown, no explanation.
 Each element maps to one unique domain or IP observed as attacker-associated infrastructure.
+Each element must include one short evidence quote from the report and an entity-level confidence value.
 Indicators appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, the "## Extracted Links" list, and "### Image" enrichment sections. Scan ALL of them and extract every infrastructure indicator; never drop one because its classification is low-confidence (use "None" for that label instead).
 
 ## Evidence and inference
@@ -69,6 +72,12 @@ The domain or IP, refanged to canonical form: convert any defanged indicator (hx
 - "hosting": used to host and serve payloads, tools, scripts, or malicious files to victims.
 - "both": artifact serves both C2 and hosting roles.
 - "None": usage is not determinable.
+
+### evidence (string)
+One short quote or exact snippet from the report proving this infrastructure indicator is relevant. Empty string only if the indicator was selected from a table/list without surrounding prose.
+
+### confidence (enum: "high" | "medium" | "low" | "None")
+Entity-level confidence that this indicator is attacker-associated infrastructure. Use "high" for explicit statements, "medium" for strong implication, "low" only for weak support, and "None" only when no confidence can be assigned.
 
 ## Scope rules
 - Extract every unique domain or IP associated with threat-actor infrastructure.

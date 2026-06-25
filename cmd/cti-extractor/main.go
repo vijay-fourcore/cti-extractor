@@ -37,7 +37,9 @@ type options struct {
 	neo4j              graph.Neo4jConfig
 	neo4jTimeout       time.Duration
 	extractionProvider string
+	extractionModel    string
 	visionProvider     string
+	visionModel        string
 }
 
 func main() {
@@ -62,7 +64,9 @@ func main() {
 	zap.L().Info("starting cti-extractor",
 		zap.String("url", opts.url),
 		zap.String("extraction_provider", opts.extractionProvider),
+		zap.String("extraction_model", opts.extractionModel),
 		zap.String("vision_provider", opts.visionProvider),
+		zap.String("vision_model", opts.visionModel),
 		zap.Duration("timeout", opts.timeout),
 	)
 
@@ -85,6 +89,10 @@ func main() {
 		FirecrawlAPIKey:       os.Getenv("FIRECRAWL_API_KEY"),
 		MaxResponseBytes:      opts.maxResponseBytes,
 		ImageEnrichConcurrent: opts.imageConcurrency,
+		ExtractionProvider:    opts.extractionProvider,
+		ExtractionModel:       opts.extractionModel,
+		VisionProvider:        opts.visionProvider,
+		VisionModel:           opts.visionModel,
 	})
 	if err != nil {
 		log.Fatalf("extract: %v", err)
@@ -141,7 +149,9 @@ func parseArgs(args []string, getenv func(string) string, output io.Writer) (opt
 	opts.maxResponseBytes = envInt64(getenv, "INGEST_MAX_RESPONSE_BYTES", 20*1024*1024)
 	opts.imageConcurrency = int(envInt64(getenv, "IMAGE_ENRICH_CONCURRENCY", 4))
 	opts.extractionProvider = envString(getenv, "EXTRACTION_PROVIDER", "gemini")
+	opts.extractionModel = envString(getenv, "EXTRACTION_MODEL", defaultModel(opts.extractionProvider))
 	opts.visionProvider = envString(getenv, "VISION_PROVIDER", "gemini")
+	opts.visionModel = envString(getenv, "VISION_MODEL", defaultModel(opts.visionProvider))
 	opts.neo4j.URI = envOrFlag(getenv, *neoURI, "NEO4J_URI", "")
 	opts.neo4j.User = envOrFlag(getenv, *neoUser, "NEO4J_USER", "neo4j")
 	opts.neo4j.Password = rawEnvOrFlag(getenv, *neoPassword, "NEO4J_PASSWORD")
@@ -151,6 +161,13 @@ func parseArgs(args []string, getenv func(string) string, output io.Writer) (opt
 	}
 
 	return opts, nil
+}
+
+func defaultModel(provider string) string {
+	if provider == "openrouter" {
+		return defaultOpenRouterModel
+	}
+	return defaultGeminiModel
 }
 
 func writeGraph(path string, g graph.Graph) error {

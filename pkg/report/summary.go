@@ -30,14 +30,26 @@ func Summary(infra []infrastructure.Infrastructure, execs []executable.Hash, act
 		w("  - Country: %s", strOrNone(actor.Country))
 		w("  - Motivation: %s", strOrNone(string(actor.Motivation)))
 		w("  - Transfers access: %s", strOrNone(string(actor.TransfersAccess)))
+		w("  - Confidence: %s", strOrNone(actor.Confidence))
+		if actor.Evidence != "" {
+			w("  - Evidence: %s", actor.Evidence)
+		}
 		for _, pb := range actor.Playbooks {
 			w("  - Playbook: %s", strOrNone(pb.Name))
 			if pb.Description != "" {
 				w("    - Description: %s", pb.Description)
 			}
+			w("    - Confidence: %s", strOrNone(pb.Confidence))
+			if pb.Evidence != "" {
+				w("    - Evidence: %s", pb.Evidence)
+			}
 			for i, step := range pb.Steps {
 				ttp := step.TTP
 				w("    - Step %d: %s %s", i+1, strOrNone(ttp.TechniqueID), strOrNone(ttp.TechniqueName))
+				w("      - Confidence: %s", strOrNone(step.Confidence))
+				if step.Evidence != "" {
+					w("      - Evidence: %s", step.Evidence)
+				}
 				if ttp.Procedure != "" {
 					w("      - Procedure: %s", ttp.Procedure)
 				}
@@ -63,6 +75,10 @@ func Summary(infra []infrastructure.Infrastructure, execs []executable.Hash, act
 			strOrNone(string(ioc.AttackStage)),
 			strOrNone(string(ioc.Usage)),
 		)
+		w("  - Confidence: %s", strOrNone(ioc.Confidence))
+		if ioc.Evidence != "" {
+			w("  - Evidence: %s", ioc.Evidence)
+		}
 	}
 	b.WriteString("\n")
 
@@ -77,6 +93,10 @@ func Summary(infra []infrastructure.Infrastructure, execs []executable.Hash, act
 			strOrNone(h.Filepath),
 			strOrNone(string(h.Injection)),
 		)
+		w("  - Confidence: %s", strOrNone(h.Confidence))
+		if h.Evidence != "" {
+			w("  - Evidence: %s", h.Evidence)
+		}
 		if h.Cmdline != "" {
 			w("  - Cmdline: `%s`", h.Cmdline)
 		}

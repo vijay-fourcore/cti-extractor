@@ -98,7 +98,7 @@ func TestNodeTypeIndexRejectsInvalidGraphForNeo4j(t *testing.T) {
 
 func TestEdgeCypherUsesEndpointLabels(t *testing.T) {
 	got := edgeCypher(TypeStep, TypeHash, RelInvolves)
-	want := "MATCH (a:Step {id:$from}), (b:Hash {id:$to}) MERGE (a)-[:INVOLVES]->(b)"
+	want := "MATCH (a:Step {id:$from}), (b:Hash {id:$to}) MERGE (a)-[r:INVOLVES]->(b) SET r += $props"
 	if got != want {
 		t.Fatalf("edge cypher = %q, want %q", got, want)
 	}

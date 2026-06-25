@@ -56,7 +56,7 @@ func main() {
 	infra, _ := infrastructure.New(client).Extract(ctx, string(md))
 	execs, _ := executable.New(client).Extract(ctx, string(md))
 	actors, _ := playbook.New(client).Extract(ctx, string(md), infra, execs)
-	g := graph.Build(infra, execs, actors)
+	g := graph.Build(graph.ReportMeta{URL: filepath.Join(*dir, "report.md"), Title: *dir}, infra, execs, actors)
 
 	var predInfra, predHash []string
 	for _, in := range infra {

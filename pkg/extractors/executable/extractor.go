@@ -44,9 +44,11 @@ var executableSchema = json.RawMessage(`{
           },
           "required": ["domain_or_IP", "c2_behavior"]
         }
-      }
+      },
+      "evidence":   { "type": "string" },
+      "confidence": { "type": "string", "enum": ["high", "medium", "low", "None"] }
     },
-    "required": ["hash", "execution_form", "filepath", "injection", "injected_processes", "cmdline", "files", "c2s"]
+    "required": ["hash", "execution_form", "filepath", "injection", "injected_processes", "cmdline", "files", "c2s", "evidence", "confidence"]
   }
 }`)
 
@@ -55,6 +57,7 @@ const extractionPrompt = `You are a structured threat intelligence extraction en
 ## Output
 Return a JSON array only — no prose, no markdown, no explanation.
 Each element maps to one unique hash (MD5, SHA1, or SHA256) observed in the report.
+Each element must include one short evidence quote from the report and an entity-level confidence value.
 Use empty string "" for string fields with no evidence. Use empty array [] for list fields with no evidence.
 Hashes and file paths appear throughout the document — body text, fenced code blocks, tables, the "## Provider Markdown" section, and "### Image" enrichment sections. Scan ALL of them and extract every hash; never drop one because its classification is low-confidence (use "None"/""/[] for that field instead). Refang any defanged C2 indicator (hxxp→http, [.]→., [at]→@, [:]→:) to its canonical form.
 
@@ -119,6 +122,12 @@ Command-and-control endpoints contacted by this sample. Each C2 object:
   - "None": direction is not determinable.
 
 Empty array if no C2 communication is mentioned for this sample.
+
+### evidence (string)
+One short quote or exact snippet from the report proving this hash is malicious or attacker-used. Empty string only if the hash was selected from a table/list without surrounding prose.
+
+### confidence (enum: "high" | "medium" | "low" | "None")
+Entity-level confidence that this hash represents malicious or attacker-used software. Use "high" for explicit statements, "medium" for strong implication, "low" only for weak support, and "None" only when no confidence can be assigned.
 
 ## Scope rules
 - Extract every unique hash that represents a malware sample, tool, loader, dropper, or attacker-controlled executable.

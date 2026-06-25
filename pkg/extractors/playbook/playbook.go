@@ -32,6 +32,8 @@ type Step struct {
 	TTP                TTP      `json:"ttp"`
 	InfrastructureRefs []string `json:"infrastructure_refs"`
 	HashRefs           []string `json:"hash_refs"`
+	Evidence           string   `json:"evidence"`
+	Confidence         string   `json:"confidence"`
 }
 
 type Playbook struct {
@@ -39,6 +41,8 @@ type Playbook struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Steps       []Step `json:"steps"`
+	Evidence    string `json:"evidence"`
+	Confidence  string `json:"confidence"`
 }
 
 type ThreatActor struct {
@@ -49,4 +53,6 @@ type ThreatActor struct {
 	Motivation      Motivation      `json:"motivation"`
 	TransfersAccess TransfersAccess `json:"transfers_access"`
 	Playbooks       []Playbook      `json:"playbooks"`
+	Evidence        string          `json:"evidence"`
+	Confidence      string          `json:"confidence"`
 }

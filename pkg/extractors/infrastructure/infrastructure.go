@@ -29,4 +29,6 @@ type Infrastructure struct {
 	IsCompromised IsCompromised `json:"is_compromised"`
 	AttackStage   AttackStage   `json:"attack_stage"`
 	Usage         Usage         `json:"usage"`
+	Evidence      string        `json:"evidence"`
+	Confidence    string        `json:"confidence"`
 }

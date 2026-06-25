@@ -3,6 +3,7 @@ package playbook
 import (
 	_ "embed"
 	"encoding/json"
+	"strings"
 
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
 	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
@@ -59,18 +60,18 @@ func validateAttack(actors []ThreatActor) int {
 func filterRefs(actors []ThreatActor, infra []infrastructure.Infrastructure, hashes []executable.Hash) int {
 	infraSet := make(map[string]struct{}, len(infra))
 	for _, in := range infra {
-		infraSet[in.DomainOrIP] = struct{}{}
+		infraSet[strings.ToLower(strings.TrimSpace(in.DomainOrIP))] = struct{}{}
 	}
 	hashSet := make(map[string]struct{}, len(hashes))
 	for _, h := range hashes {
-		hashSet[h.Hash] = struct{}{}
+		hashSet[strings.ToLower(strings.TrimSpace(h.Hash))] = struct{}{}
 	}
 
 	dropped := 0
 	keep := func(refs []string, set map[string]struct{}) []string {
 		out := refs[:0]
 		for _, r := range refs {
-			if _, ok := set[r]; ok {
+			if _, ok := set[strings.ToLower(strings.TrimSpace(r))]; ok {
 				out = append(out, r)
 			} else {
 				dropped++

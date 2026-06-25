@@ -56,4 +56,6 @@ type Hash struct {
 	Cmdline           string        `json:"cmdline"`
 	Files             []File        `json:"files"`
 	C2s               []C2          `json:"c2s"`
+	Evidence          string        `json:"evidence"`
+	Confidence        string        `json:"confidence"`
 }

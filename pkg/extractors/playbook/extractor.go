@@ -23,6 +23,8 @@ var playbookSchema = json.RawMessage(`{
       "country":  { "type": "string" },
       "motivation":       { "type": "string", "enum": ["espionage", "financial_gain", "both", "None"] },
       "transfers_access": { "type": "string", "enum": ["true", "false", "None"] },
+      "evidence":         { "type": "string" },
+      "confidence":       { "type": "string", "enum": ["high", "medium", "low", "None"] },
       "playbooks": {
         "type": "array",
         "items": {
@@ -31,6 +33,8 @@ var playbookSchema = json.RawMessage(`{
             "id":          { "type": "string" },
             "name":        { "type": "string" },
             "description": { "type": "string" },
+            "evidence":    { "type": "string" },
+            "confidence":  { "type": "string", "enum": ["high", "medium", "low", "None"] },
             "steps": {
               "type": "array",
               "items": {
@@ -52,17 +56,19 @@ var playbookSchema = json.RawMessage(`{
                     "required": ["tactic_id", "tactic_name", "technique_id", "technique_name", "subtechnique_id", "subtechnique_name", "procedure"]
                   },
                   "infrastructure_refs": { "type": "array", "items": { "type": "string" } },
-                  "hash_refs":           { "type": "array", "items": { "type": "string" } }
+                  "hash_refs":           { "type": "array", "items": { "type": "string" } },
+                  "evidence":            { "type": "string" },
+                  "confidence":          { "type": "string", "enum": ["high", "medium", "low", "None"] }
                 },
-                "required": ["id", "next_step_id", "ttp", "infrastructure_refs", "hash_refs"]
+                "required": ["id", "next_step_id", "ttp", "infrastructure_refs", "hash_refs", "evidence", "confidence"]
               }
             }
           },
-          "required": ["id", "name", "description", "steps"]
+          "required": ["id", "name", "description", "evidence", "confidence", "steps"]
         }
       }
     },
-    "required": ["id", "name", "aliases", "country", "motivation", "transfers_access", "playbooks"]
+    "required": ["id", "name", "aliases", "country", "motivation", "transfers_access", "evidence", "confidence", "playbooks"]
   }
 }`)
 
@@ -70,6 +76,7 @@ const extractionPrompt = `You are a structured threat intelligence playbook extr
 
 ## Output
 Return a JSON array of ThreatActor objects only — no prose, no markdown, no explanation.
+Every ThreatActor, Playbook, and Step must include one short evidence quote from the report and an entity-level confidence value.
 Be exhaustive: extract EVERY threat actor and EVERY distinct step described anywhere in the report (including code blocks, tables, the "## Provider Markdown" section, and "### Image" enrichment sections). Do not summarize, merge, or stop early — emit the complete graph even if it is long.
 
 ## Evidence and inference
@@ -111,6 +118,12 @@ Country of origin or attribution as stated. Empty string if not determinable.
 - "false": explicitly stated as not transferring access.
 - "None": not determinable.
 
+### evidence (string)
+One short quote or exact snippet proving this actor is named or described. Empty string only if the actor is unnamed but the report clearly describes actor activity.
+
+### confidence (enum: "high" | "medium" | "low" | "None")
+Entity-level confidence for this actor attribution. Use "high" for explicit naming, "medium" for strong implication, "low" only for weak support, and "None" only when no confidence can be assigned.
+
 ### playbooks (array of Playbook)
 One Playbook per distinct adversary operation or campaign. Create separate Playbooks when the report shows:
 - Explicit campaign names or operation codenames.
@@ -129,6 +142,12 @@ Campaign name, operation codename, or a short descriptive label if unnamed.
 
 ### description (string)
 A one-to-two sentence summary of the campaign objective and scope.
+
+### evidence (string)
+One short quote or exact snippet proving this operation/campaign exists.
+
+### confidence (enum: "high" | "medium" | "low" | "None")
+Entity-level confidence for this playbook/campaign.
 
 ### steps (array of Step, ordered chronologically)
 Steps represent distinct threat actor actions. Infer chronological order from the report narrative. The first Step in the array is the earliest action.
@@ -161,6 +180,12 @@ domain_or_IP values from the Pre-extracted Infrastructure IOCs that this step di
 
 ### hash_refs (array of strings)
 Hash values from the Pre-extracted Executable IOCs that this step directly involves. Only reference values that appear exactly in the provided list. Empty array if none apply.
+
+### evidence (string)
+One short quote or exact snippet proving this step happened.
+
+### confidence (enum: "high" | "medium" | "low" | "None")
+Entity-level confidence for this step. Use "high" for explicit procedure text, "medium" for strong implication, "low" only for weak support, and "None" only when no confidence can be assigned.
 
 ## Scope rules
 - Extract every distinct threat actor and their associated campaigns present in the report.
