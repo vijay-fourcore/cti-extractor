@@ -35,7 +35,11 @@ func (c *openRouterClient) Generate(ctx context.Context, system string, parts []
 }
 
 func (c *openRouterClient) GenerateJSON(ctx context.Context, system string, parts []Part, schema json.RawMessage) (string, error) {
-	return c.call(ctx, system, parts, schema)
+	raw, err := c.call(ctx, system, parts, schema)
+	if err != nil {
+		return "", err
+	}
+	return stripCodeFence(raw), nil // models often wrap JSON in ```json fences despite response_format
 }
 
 func (c *openRouterClient) call(ctx context.Context, system string, parts []Part, schema json.RawMessage) (string, error) {

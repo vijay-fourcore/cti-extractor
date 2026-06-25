@@ -103,9 +103,16 @@ func (e *ImageEnricher) Enrich(ctx context.Context, sourceURL string, images []c
 // enrichOne analyzes a single image in place and reports whether it is relevant.
 func (e *ImageEnricher) enrichOne(ctx context.Context, sourceURL string, img *content.Image) bool {
 	zap.L().Debug("analyzing image", zap.String("url", img.URL))
-	res, err := e.analyze(ctx, sourceURL, *img)
+	data, mimeType, err := e.download(ctx, img.URL)
 	if err != nil {
-		zap.L().Debug("image analysis failed", zap.String("url", img.URL), zap.Error(err))
+		zap.L().Debug("image download failed", zap.String("url", img.URL), zap.Error(err))
+		img.RelevanceReason = err.Error()
+		return false
+	}
+	res, err := e.classify(ctx, sourceURL, *img, data, mimeType)
+	if err != nil {
+		zap.L().Warn("image analysis failed; check that VISION_MODEL supports image input",
+			zap.String("url", img.URL), zap.Error(err))
 		img.RelevanceReason = err.Error()
 		return false
 	}
@@ -116,12 +123,7 @@ func (e *ImageEnricher) enrichOne(ctx context.Context, sourceURL string, img *co
 	return res.Relevant
 }
 
-func (e *ImageEnricher) analyze(ctx context.Context, sourceURL string, img content.Image) (imageResult, error) {
-	data, mimeType, err := e.download(ctx, img.URL)
-	if err != nil {
-		return imageResult{}, err
-	}
-
+func (e *ImageEnricher) classify(ctx context.Context, sourceURL string, img content.Image, data []byte, mimeType string) (imageResult, error) {
 	userText := fmt.Sprintf(
 		"Page URL: %s\nImage URL: %s\nAlt text: %s\nTitle: %s\nCaption: %s\nSection: %s\nContext: %s\n\nTranscribe the image into the required JSON fields.",
 		sourceURL, img.URL, img.Alt, img.Title, img.Caption, img.SectionHeading, img.SurroundingText,

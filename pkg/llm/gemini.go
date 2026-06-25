@@ -58,7 +58,11 @@ func (g *geminiClient) GenerateJSON(ctx context.Context, system string, parts []
 	if err != nil {
 		return "", fmt.Errorf("parse schema: %w", err)
 	}
-	return g.call(ctx, system, parts, gs)
+	raw, err := g.call(ctx, system, parts, gs)
+	if err != nil {
+		return "", err
+	}
+	return stripCodeFence(raw), nil
 }
 
 func (g *geminiClient) call(ctx context.Context, system string, parts []Part, schema *genai.Schema) (string, error) {
