@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
 )
 
 func TestRenderDocumentDeterministically(t *testing.T) {

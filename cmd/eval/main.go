@@ -17,12 +17,12 @@ import (
 	"github.com/joho/godotenv"
 	"google.golang.org/genai"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/eval"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/playbook"
-	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/eval"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/executable"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/playbook"
+	"github.com/vijay-fourcore/cti-extractor/pkg/graph"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
 )
 
 type truth struct {

@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
 	"github.com/PuerkitoBio/goquery"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
 )
 
 var (

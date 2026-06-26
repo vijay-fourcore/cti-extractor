@@ -1,6 +1,6 @@
 package ingest
 
-import "github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
+import "github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
 
 type Document = content.Document
 type Section = content.Section

@@ -6,13 +6,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/playbook"
-	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest"
-	ingestimage "github.com/FourCoreLabs/cti-extractor/pkg/ingest/image"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/executable"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/playbook"
+	"github.com/vijay-fourcore/cti-extractor/pkg/graph"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest"
+	ingestimage "github.com/vijay-fourcore/cti-extractor/pkg/ingest/image"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
 	"go.uber.org/zap"
 )
 

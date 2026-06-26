@@ -3,8 +3,8 @@ package playbook
 import (
 	"testing"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/executable"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/infrastructure"
 )
 
 func actorsWith(step Step) []ThreatActor {

@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
-	"github.com/FourCoreLabs/cti-extractor/pkg/pipeline"
-	"github.com/FourCoreLabs/cti-extractor/pkg/report"
 	"github.com/joho/godotenv"
+	"github.com/vijay-fourcore/cti-extractor/pkg/graph"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/pipeline"
+	"github.com/vijay-fourcore/cti-extractor/pkg/report"
 	"go.uber.org/zap"
 	"google.golang.org/genai"
 )

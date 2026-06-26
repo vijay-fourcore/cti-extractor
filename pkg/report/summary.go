@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/playbook"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/executable"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/playbook"
 )
 
 func Summary(infra []infrastructure.Infrastructure, execs []executable.Hash, actors []playbook.ThreatActor) string {

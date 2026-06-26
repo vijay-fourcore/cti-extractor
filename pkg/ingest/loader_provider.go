@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/sanitize"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/sanitize"
 )
 
 var providerLinkSignalRegex = regexp.MustCompile(`(?i)(\bcve-\d{4}-\d+\b|\bioc(s)?\b|\bindicator(s)?\b|\byara\b|\bstix\b|\bmalware\b|\bpayload\b|\bexploit\b|\bsample\b|\bhash(es)?\b|\bsha256\b|\bmd5\b|\bttp(s)?\b|\battack\b)`)

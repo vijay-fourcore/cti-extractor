@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
 )
 
 // fakeLLM echoes the analyzed image URL back as the transcribed content so the test can

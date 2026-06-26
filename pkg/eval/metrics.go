@@ -9,7 +9,7 @@ package eval
 import (
 	"strings"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
+	"github.com/vijay-fourcore/cti-extractor/pkg/graph"
 )
 
 type PRF struct {

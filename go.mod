@@ -1,4 +1,4 @@
-module github.com/FourCoreLabs/cti-extractor
+module github.com/vijay-fourcore/cti-extractor
 
 go 1.26.3
 

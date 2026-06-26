@@ -15,9 +15,9 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/acquire"
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/acquire"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
 )
 
 type Enricher interface {

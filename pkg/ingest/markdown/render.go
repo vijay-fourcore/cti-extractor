@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
 )
 
 type Renderer struct{}

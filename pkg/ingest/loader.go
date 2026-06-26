@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/acquire"
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/content"
-	imageenrich "github.com/FourCoreLabs/cti-extractor/pkg/ingest/image"
-	md "github.com/FourCoreLabs/cti-extractor/pkg/ingest/markdown"
-	"github.com/FourCoreLabs/cti-extractor/pkg/ingest/sanitize"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/acquire"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/content"
+	imageenrich "github.com/vijay-fourcore/cti-extractor/pkg/ingest/image"
+	md "github.com/vijay-fourcore/cti-extractor/pkg/ingest/markdown"
+	"github.com/vijay-fourcore/cti-extractor/pkg/ingest/sanitize"
 )
 
 type Config struct {
@@ -188,4 +188,3 @@ func (l *Loader) scrapeProviderMarkdown(ctx context.Context, rawURL string) (str
 	}
 	return "", nil, nil
 }
-

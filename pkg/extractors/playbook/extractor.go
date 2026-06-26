@@ -7,9 +7,9 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/executable"
-	"github.com/FourCoreLabs/cti-extractor/pkg/extractors/infrastructure"
-	"github.com/FourCoreLabs/cti-extractor/pkg/llm"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/executable"
+	"github.com/vijay-fourcore/cti-extractor/pkg/extractors/infrastructure"
+	"github.com/vijay-fourcore/cti-extractor/pkg/llm"
 )
 
 var playbookSchema = json.RawMessage(`{

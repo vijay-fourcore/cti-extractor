@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/FourCoreLabs/cti-extractor/pkg/graph"
+	"github.com/vijay-fourcore/cti-extractor/pkg/graph"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
